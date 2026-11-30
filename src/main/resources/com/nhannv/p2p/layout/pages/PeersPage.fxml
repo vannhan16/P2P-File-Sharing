@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- PAGE 2: RADAR THIẾT BỊ & KẾT NỐI (Minimalist, Zero Captions, Distinct Button Colors) -->
+<VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+      fx:id="peersPageRoot"
+      styleClass="page-container"
+      spacing="12">
+
+    <!-- Page Header -->
+    <HBox styleClass="page-header-card" alignment="CENTER_LEFT" spacing="10">
+        <Label text="RADAR THIẾT BỊ" styleClass="page-title"/>
+        <Label fx:id="peerCountLabel" text="(0)" styleClass="mono-metric-large"/>
+        <Region HBox.hgrow="ALWAYS"/>
+
+        <Button fx:id="deepScanButton"
+                text="Quét mạng LAN"
+                onAction="#handleDeepScanLan"
+                styleClass="btn-emerald-soft"/>
+    </HBox>
+
+    <!-- 2-Column Content Area -->
+    <HBox spacing="14" VBox.vgrow="ALWAYS">
+
+        <!-- Left Column: Online Peers ListView -->
+        <VBox styleClass="surface-panel" spacing="10" HBox.hgrow="ALWAYS" prefWidth="480">
+            <Label text="THIẾT BỊ TRỰC TUYẾN" styleClass="section-header"/>
+
+            <ListView fx:id="peerListView"
+                      styleClass="peer-radar-list"
+                      VBox.vgrow="ALWAYS"/>
+        </VBox>
+
+        <!-- Right Column: Direct Connect & Linked Actions -->
+        <VBox spacing="12" prefWidth="420" minWidth="360">
+
+            <!-- Card 1: Direct Connect -->
+            <VBox styleClass="surface-panel" spacing="10">
+                <Label text="KẾT NỐI TRỰC TIẾP (IP:PORT / #PIN)" styleClass="section-header"/>
+
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <TextField fx:id="directIpTextField"
+                               promptText="26.x.x.x:8889#PIN hoặc host:port"
+                               onAction="#handleConnectDirectIp"
+                               styleClass="mono-text"
+                               HBox.hgrow="ALWAYS"/>
+                    <Button fx:id="connectDirectIpButton"
+                            text="Kết nối"
+                            onAction="#handleConnectDirectIp"
+                            styleClass="btn-primary"/>
+                </HBox>
+            </VBox>
+
+            <!-- Card 2: Distinct Colored Actions for Selected Peer -->
+            <VBox styleClass="surface-panel" spacing="12" VBox.vgrow="ALWAYS">
+                <Label text="THAO TÁC VỚI THIẾT BỊ ĐANG CHỌN" styleClass="section-header"/>
+
+                <VBox styleClass="surface-card" spacing="4">
+                    <Label fx:id="activePeerDetailLabel"
+                           text="Chưa chọn thiết bị"
+                           wrapText="true"
+                           styleClass="mono-metric-large"/>
+                </VBox>
+
+                <VBox spacing="10">
+                    <Button fx:id="peerViewFilesLinkButton"
+                            text="Xem Kho Tệp"
+                            onAction="#handleJumpToSelectedPeerFiles"
+                            maxWidth="Infinity"
+                            styleClass="btn-primary"/>
+
+                    <HBox spacing="10">
+                        <Button fx:id="peerSendFileLinkButton"
+                                text="Gửi Tệp"
+                                onAction="#handleChooseFile"
+                                maxWidth="Infinity"
+                                HBox.hgrow="ALWAYS"
+                                styleClass="btn-success"/>
+                        <Button fx:id="peerSendFolderLinkButton"
+                                text="Gửi Thư Mục"
+                                onAction="#handlePushDirectory"
+                                maxWidth="Infinity"
+                                HBox.hgrow="ALWAYS"
+                                styleClass="btn-warning"/>
+                    </HBox>
+
+                    <HBox spacing="10">
+                        <Button fx:id="peerOpenChatLinkButton"
+                                text="Nhắn Tin Chat"
+                                onAction="#handleJumpToSelectedPeerChat"
+                                maxWidth="Infinity"
+                                HBox.hgrow="ALWAYS"
+                                styleClass="btn-purple"/>
+                        <Button fx:id="peerOpenSettingsLinkButton"
+                                text="Cài Đặt PIN"
+                                onAction="#handleShowSettingsPage"
+                                maxWidth="Infinity"
+                                HBox.hgrow="ALWAYS"
+                                styleClass="btn-teal-soft"/>
+                    </HBox>
+                </VBox>
+            </VBox>
+        </VBox>
+    </HBox>
+</VBox>

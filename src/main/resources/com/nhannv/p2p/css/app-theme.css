@@ -445,19 +445,159 @@
 }
 
 /* --------------------------------------------------------------------------
-   6. BOTTOM TRANSFER DOCK (Progress + Smooth AreaChart + Controls)
+   6. BOTTOM TRANSFER DOCK & SMART MINI TRANSFER BAR
    -------------------------------------------------------------------------- */
 
-.bottom-transfer-dock {
+.bottom-transfer-dock,
+.mini-transfer-bar {
     -fx-background-color: #161B22;
     -fx-border-color: #30363D transparent transparent transparent;
     -fx-border-width: 1px 0 0 0;
-    -fx-padding: 10px 16px 10px 16px;
+    -fx-padding: 8px 16px 8px 16px;
 }
 
-.root.theme-light .bottom-transfer-dock {
+.root.theme-light .bottom-transfer-dock,
+.root.theme-light .mini-transfer-bar {
     -fx-background-color: #FFFFFF;
     -fx-border-color: #E2E8F0 transparent transparent transparent;
+}
+
+.mini-transfer-clickable {
+    -fx-cursor: hand;
+    -fx-padding: 4px 8px 4px 8px;
+    -fx-background-radius: 6px;
+}
+
+.mini-transfer-clickable:hover {
+    -fx-background-color: rgba(59, 130, 246, 0.10);
+}
+
+.clickable-pill {
+    -fx-cursor: hand;
+}
+
+/* --------------------------------------------------------------------------
+   7. MULTI-PAGE SIDEBAR NAVIGATION RAIL & PAGE CONTAINERS
+   -------------------------------------------------------------------------- */
+
+.sidebar-nav-rail {
+    -fx-background-color: #161B22;
+    -fx-border-color: transparent #30363D transparent transparent;
+    -fx-border-width: 0 1px 0 0;
+    -fx-padding: 14px 10px 14px 10px;
+}
+
+.root.theme-light .sidebar-nav-rail {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: transparent #E2E8F0 transparent transparent;
+}
+
+.nav-group-label {
+    -fx-font-size: 10.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #6E7681;
+    -fx-padding: 8px 8px 2px 8px;
+}
+
+.root.theme-light .nav-group-label {
+    -fx-text-fill: #94A3B8;
+}
+
+.nav-rail-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: #8B949E;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-padding: 9px 12px 9px 12px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+    -fx-cursor: hand;
+}
+
+.root.theme-light .nav-rail-button {
+    -fx-text-fill: #475569;
+}
+
+.nav-rail-button:hover {
+    -fx-background-color: #21262D;
+    -fx-text-fill: #F0F6FC;
+}
+
+.root.theme-light .nav-rail-button:hover {
+    -fx-background-color: #F1F5F9;
+    -fx-text-fill: #0F172A;
+}
+
+.nav-rail-button-active {
+    -fx-background-color: rgba(59, 130, 246, 0.16) !important;
+    -fx-border-color: rgba(59, 130, 246, 0.38) !important;
+    -fx-border-width: 1px !important;
+    -fx-text-fill: #3B82F6 !important;
+}
+
+.sidebar-peer-context-card {
+    -fx-background-color: #0D1117;
+    -fx-border-color: #30363D;
+    -fx-border-width: 1px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-padding: 10px;
+}
+
+.root.theme-light .sidebar-peer-context-card {
+    -fx-background-color: #F8FAFC;
+    -fx-border-color: #E2E8F0;
+}
+
+.content-viewport {
+    -fx-background-color: #0D1117;
+}
+
+.root.theme-light .content-viewport {
+    -fx-background-color: #F8FAFC;
+}
+
+.page-container {
+    -fx-padding: 16px 20px 16px 20px;
+}
+
+.page-header-card {
+    -fx-background-color: #161B22;
+    -fx-border-color: #30363D;
+    -fx-border-width: 1px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-padding: 12px 16px 12px 16px;
+}
+
+.root.theme-light .page-header-card {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #E2E8F0;
+}
+
+.page-title {
+    -fx-font-size: 14.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #F0F6FC;
+}
+
+.root.theme-light .page-title {
+    -fx-text-fill: #0F172A;
+}
+
+.surface-panel {
+    -fx-background-color: #161B22;
+    -fx-border-color: #30363D;
+    -fx-border-width: 1px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-padding: 14px;
+}
+
+.root.theme-light .surface-panel {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #E2E8F0;
 }
 
 .thin-progress-bar {
@@ -502,4 +642,156 @@
 
 .dock-telemetry-chart .default-color0.chart-series-area-fill {
     -fx-fill: rgba(59, 130, 246, 0.18);
+}
+
+/* --------------------------------------------------------------------------
+   8. DISTINCT SEMANTIC BUTTON PALETTE (Solid & Soft Tinted Variants)
+   -------------------------------------------------------------------------- */
+
+.btn-primary,
+.btn-success,
+.btn-warning,
+.btn-purple,
+.btn-danger,
+.btn-blue-soft,
+.btn-emerald-soft,
+.btn-amber-soft,
+.btn-purple-soft,
+.btn-rose-soft,
+.btn-teal-soft {
+    -fx-font-weight: bold;
+    -fx-font-size: 12.5px;
+    -fx-padding: 7px 14px 7px 14px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+    -fx-border-width: 1px;
+    -fx-cursor: hand;
+}
+
+/* Solid Primary Blue */
+.btn-primary {
+    -fx-background-color: #2563EB !important;
+    -fx-border-color: #1D4ED8 !important;
+    -fx-text-fill: #FFFFFF !important;
+}
+.btn-primary:hover {
+    -fx-background-color: #1D4ED8 !important;
+}
+
+/* Solid Emerald Green */
+.btn-success {
+    -fx-background-color: #059669 !important;
+    -fx-border-color: #047857 !important;
+    -fx-text-fill: #FFFFFF !important;
+}
+.btn-success:hover {
+    -fx-background-color: #047857 !important;
+}
+
+/* Solid Amber / Orange */
+.btn-warning {
+    -fx-background-color: #D97706 !important;
+    -fx-border-color: #B45309 !important;
+    -fx-text-fill: #FFFFFF !important;
+}
+.btn-warning:hover {
+    -fx-background-color: #B45309 !important;
+}
+
+/* Solid Violet / Purple */
+.btn-purple {
+    -fx-background-color: #7C3AED !important;
+    -fx-border-color: #6D28D9 !important;
+    -fx-text-fill: #FFFFFF !important;
+}
+.btn-purple:hover {
+    -fx-background-color: #6D28D9 !important;
+}
+
+/* Solid Rose / Red */
+.btn-danger {
+    -fx-background-color: #DC2626 !important;
+    -fx-border-color: #B91C1C !important;
+    -fx-text-fill: #FFFFFF !important;
+}
+.btn-danger:hover {
+    -fx-background-color: #B91C1C !important;
+}
+
+/* Soft Tinted Blue */
+.btn-blue-soft {
+    -fx-background-color: rgba(37, 99, 235, 0.12) !important;
+    -fx-border-color: rgba(37, 99, 235, 0.35) !important;
+    -fx-text-fill: #2563EB !important;
+}
+.root:not(.theme-light) .btn-blue-soft {
+    -fx-text-fill: #60A5FA !important;
+}
+.btn-blue-soft:hover {
+    -fx-background-color: rgba(37, 99, 235, 0.22) !important;
+}
+
+/* Soft Tinted Emerald */
+.btn-emerald-soft {
+    -fx-background-color: rgba(5, 150, 105, 0.12) !important;
+    -fx-border-color: rgba(5, 150, 105, 0.35) !important;
+    -fx-text-fill: #059669 !important;
+}
+.root:not(.theme-light) .btn-emerald-soft {
+    -fx-text-fill: #34D399 !important;
+}
+.btn-emerald-soft:hover {
+    -fx-background-color: rgba(5, 150, 105, 0.22) !important;
+}
+
+/* Soft Tinted Amber */
+.btn-amber-soft {
+    -fx-background-color: rgba(217, 119, 6, 0.12) !important;
+    -fx-border-color: rgba(217, 119, 6, 0.38) !important;
+    -fx-text-fill: #D97706 !important;
+}
+.root:not(.theme-light) .btn-amber-soft {
+    -fx-text-fill: #FBBF24 !important;
+}
+.btn-amber-soft:hover {
+    -fx-background-color: rgba(217, 119, 6, 0.22) !important;
+}
+
+/* Soft Tinted Purple */
+.btn-purple-soft {
+    -fx-background-color: rgba(124, 58, 237, 0.12) !important;
+    -fx-border-color: rgba(124, 58, 237, 0.35) !important;
+    -fx-text-fill: #7C3AED !important;
+}
+.root:not(.theme-light) .btn-purple-soft {
+    -fx-text-fill: #A78BFA !important;
+}
+.btn-purple-soft:hover {
+    -fx-background-color: rgba(124, 58, 237, 0.22) !important;
+}
+
+/* Soft Tinted Rose */
+.btn-rose-soft {
+    -fx-background-color: rgba(225, 29, 72, 0.12) !important;
+    -fx-border-color: rgba(225, 29, 72, 0.35) !important;
+    -fx-text-fill: #E11D48 !important;
+}
+.root:not(.theme-light) .btn-rose-soft {
+    -fx-text-fill: #FB7185 !important;
+}
+.btn-rose-soft:hover {
+    -fx-background-color: rgba(225, 29, 72, 0.22) !important;
+}
+
+/* Soft Tinted Teal */
+.btn-teal-soft {
+    -fx-background-color: rgba(13, 148, 136, 0.12) !important;
+    -fx-border-color: rgba(13, 148, 136, 0.35) !important;
+    -fx-text-fill: #0D9488 !important;
+}
+.root:not(.theme-light) .btn-teal-soft {
+    -fx-text-fill: #2DD4BF !important;
+}
+.btn-teal-soft:hover {
+    -fx-background-color: rgba(13, 148, 136, 0.22) !important;
 }

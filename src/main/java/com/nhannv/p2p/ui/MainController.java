@@ -17,6 +17,7 @@ import com.nhannv.p2p.util.BandwidthLimiter;
 import com.nhannv.p2p.util.FirewallUtil;
 import com.nhannv.p2p.util.HashUtil;
 import com.nhannv.p2p.util.SharedFolderManager;
+import javafx.animation.FadeTransition;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -27,7 +28,9 @@ import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.chart.AreaChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
@@ -54,6 +57,7 @@ import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
@@ -71,6 +75,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.net.BindException;
 import java.net.InetAddress;
+import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -288,6 +293,98 @@ public class MainController implements PeerDiscoveryListener {
     @FXML
     private Button cancelButton;
 
+    // --- 5. Multi-Page Sidebar Navigation Rail, Viewport & Cross-Page Quick Links ---
+    @FXML
+    private StackPane contentStackPane;
+
+    @FXML
+    private Button navFilesButton;
+
+    @FXML
+    private Button navPeersButton;
+
+    @FXML
+    private Button navTelemetryButton;
+
+    @FXML
+    private Button navChatHistoryButton;
+
+    @FXML
+    private Button navSettingsButton;
+
+    @FXML
+    private Button sidebarSwitchPeerButton;
+
+    @FXML
+    private Label sidebarActivePeerNameLabel;
+
+    @FXML
+    private Label sidebarActivePeerIpLabel;
+
+    @FXML
+    private HBox miniTransferStatusBox;
+
+    @FXML
+    private Button miniOpenTelemetryButton;
+
+    // Root containers of the 5 modular FXML pages
+    @FXML
+    private VBox filesPageRoot;
+
+    @FXML
+    private VBox peersPageRoot;
+
+    @FXML
+    private VBox telemetryPageRoot;
+
+    @FXML
+    private VBox chatHistoryPageRoot;
+
+    @FXML
+    private VBox settingsPageRoot;
+
+    // Cross-page quick-link buttons inside the 5 sub-pages
+    @FXML
+    private Button navToTelemetryFromFilesButton;
+
+    @FXML
+    private Label activePeerDetailLabel;
+
+    @FXML
+    private Button peerViewFilesLinkButton;
+
+    @FXML
+    private Button peerSendFileLinkButton;
+
+    @FXML
+    private Button peerSendFolderLinkButton;
+
+    @FXML
+    private Button peerOpenChatLinkButton;
+
+    @FXML
+    private Button peerOpenSettingsLinkButton;
+
+    @FXML
+    private Button backToFilesFromTelemetryButton;
+
+    @FXML
+    private Button telemetryJumpToQosButton;
+
+    @FXML
+    private Button chatSelectPeerLinkButton;
+
+    @FXML
+    private Button settingsChooseFolderButton;
+
+    @FXML
+    private Button settingsGoToFilesButton;
+
+    @FXML
+    private Button settingsAiConfigButton;
+
+    private boolean initializingSubPages = false;
+
     private final ObservableList<Peer> peerList = FXCollections.observableArrayList();
     private final List<SharedFile> rawFileEntries = new ArrayList<>();
     private final ObservableList<SharedFile> masterFileList = FXCollections.observableArrayList();
@@ -308,8 +405,15 @@ public class MainController implements PeerDiscoveryListener {
 
     @FXML
     private void initialize() {
+        if (initializingSubPages) {
+            return;
+        }
+        initializingSubPages = true;
+        loadModularSubPages();
+
         // --- 1. Gắn Vector Icons (Ikonli Feather) sắc nét cho toàn bộ nút bấm & nhãn ---
         configureVectorIcons();
+        configureHeaderQuickLinks();
 
         // --- 2. Khởi tạo mã PIN bảo mật & Radar Thiết bị (Custom ListCell<Peer>) ---
         initializeSecurityPinControls();
@@ -317,16 +421,18 @@ public class MainController implements PeerDiscoveryListener {
         peerListView.setItems(peerList);
         peerListView.setPlaceholder(createCraftedPlaceholder(
                 Feather.RADIO,
-                "Đang dò tìm thiết bị trên LAN / Radmin...",
-                "Hoặc nhập trực tiếp IP:Port / Mã mời ở ô phía trên"
+                "Đang dò tìm thiết bị...",
+                ""
         ));
         peerCountLabel.textProperty().bind(Bindings.size(peerList).asString("(%d)"));
 
         peerListView.getSelectionModel().selectedItemProperty().addListener((obs, oldPeer, selectedPeer) -> {
+            updateSelectedPeerContextUI(selectedPeer);
             if (selectedPeer != null) {
                 fetchFilesFromPeersAsync(List.of(selectedPeer));
             }
         });
+        updateSelectedPeerContextUI(null);
 
         setupPeerListCustomCardCells();
 
@@ -334,8 +440,8 @@ public class MainController implements PeerDiscoveryListener {
         configureSharedFileTableColumns();
         sharedFileTable.setPlaceholder(createCraftedPlaceholder(
                 Feather.INBOX,
-                "Chưa có tệp nào trong không gian chia sẻ",
-                "Kéo thả Tệp hoặc cả Thư mục từ Windows Explorer vào bảng này để chia sẻ ngay"
+                "Chưa có tệp chia sẻ",
+                ""
         ));
 
         filteredFileList = new FilteredList<>(masterFileList, file -> true);
@@ -364,17 +470,182 @@ public class MainController implements PeerDiscoveryListener {
         updateSharedFolderLabel();
         refreshHeaderIpBadges();
         refreshAiProviderPill();
-        appendNetworkLog("Khởi tạo P2P File Sharing — Crafted Desktop UI & AI-Augmented P2P ("
+        appendNetworkLog("Khởi tạo P2P File Sharing — Multi-Page Crafted Desktop UI & AI-Augmented P2P ("
                 + AIManager.getInstance().getActiveProviderBadgeText() + ")...");
         appendChatLog("Hệ thống", "Kênh Chat P2P bảo mật đầu-cuối (AES-256-GCM) đã sẵn sàng.");
         logDetectedPhysicalSubnets();
         checkFirewallStatusAsync();
+
+        // Mặc định mở Trang 1 (Kho Tệp Chia Sẻ)
+        switchToPage(filesPageRoot, navFilesButton);
 
         // --- 6. Khởi động dịch vụ mạng & NIO WatchService ---
         startDiscovery();
         startP2PServer();
         scanLocalSharedFolderAsync();
         startSharedFolderRealTimeWatcher();
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // MULTI-PAGE FXML LOADER & SIDEBAR NAVIGATION ROUTER (5 LINKED PAGES)
+    // ------------------------------------------------------------------------------------------
+
+    private void loadModularSubPages() {
+        if (contentStackPane == null) {
+            return;
+        }
+        contentStackPane.getChildren().clear();
+        String[] pagePaths = {
+                "/com/nhannv/p2p/layout/pages/FilesPage.fxml",
+                "/com/nhannv/p2p/layout/pages/PeersPage.fxml",
+                "/com/nhannv/p2p/layout/pages/TelemetryPage.fxml",
+                "/com/nhannv/p2p/layout/pages/ChatHistoryPage.fxml",
+                "/com/nhannv/p2p/layout/pages/SettingsPage.fxml"
+        };
+        for (String path : pagePaths) {
+            URL url = MainController.class.getResource(path);
+            if (url == null) {
+                throw new IllegalStateException("Không tìm thấy giao diện trang con: " + path);
+            }
+            try {
+                FXMLLoader loader = new FXMLLoader(url);
+                loader.setController(this);
+                Node pageNode = loader.load();
+                pageNode.setVisible(false);
+                pageNode.setManaged(false);
+                contentStackPane.getChildren().add(pageNode);
+            } catch (IOException e) {
+                throw new IllegalStateException("Lỗi nạp trang FXML " + path + ": " + e.getMessage(), e);
+            }
+        }
+    }
+
+    private void switchToPage(Node targetPage, Button activeNavButton) {
+        if (contentStackPane == null || targetPage == null) {
+            return;
+        }
+        for (Node child : contentStackPane.getChildren()) {
+            boolean isTarget = (child == targetPage);
+            child.setVisible(isTarget);
+            child.setManaged(isTarget);
+        }
+
+        List<Button> navButtons = List.of(
+                navFilesButton,
+                navPeersButton,
+                navTelemetryButton,
+                navChatHistoryButton,
+                navSettingsButton
+        );
+        for (Button btn : navButtons) {
+            if (btn == null) {
+                continue;
+            }
+            if (btn == activeNavButton) {
+                if (!btn.getStyleClass().contains("nav-rail-button-active")) {
+                    btn.getStyleClass().add("nav-rail-button-active");
+                }
+            } else {
+                btn.getStyleClass().remove("nav-rail-button-active");
+            }
+        }
+
+        FadeTransition ft = new FadeTransition(Duration.millis(130), targetPage);
+        ft.setFromValue(0.65);
+        ft.setToValue(1.0);
+        ft.play();
+    }
+
+    @FXML
+    private void handleShowFilesPage() {
+        switchToPage(filesPageRoot, navFilesButton);
+    }
+
+    @FXML
+    private void handleShowPeersPage() {
+        switchToPage(peersPageRoot, navPeersButton);
+    }
+
+    @FXML
+    private void handleShowTelemetryPage() {
+        switchToPage(telemetryPageRoot, navTelemetryButton);
+    }
+
+    @FXML
+    private void handleShowChatHistoryPage() {
+        switchToPage(chatHistoryPageRoot, navChatHistoryButton);
+    }
+
+    @FXML
+    private void handleShowSettingsPage() {
+        switchToPage(settingsPageRoot, navSettingsButton);
+    }
+
+    @FXML
+    private void handleJumpToSelectedPeerFiles() {
+        Peer selectedPeer = (peerListView != null) ? peerListView.getSelectionModel().getSelectedItem() : null;
+        if (selectedPeer != null) {
+            fetchFilesFromPeersAsync(List.of(selectedPeer));
+            if (searchTextField != null) {
+                searchTextField.setText(selectedPeer.ipAddress());
+            }
+            setStatus("Đang lọc danh sách tệp chia sẻ của Peer " + selectedPeer.hostName() + " (" + selectedPeer.endpoint() + ")");
+        } else if (searchTextField != null) {
+            searchTextField.clear();
+        }
+        switchToPage(filesPageRoot, navFilesButton);
+    }
+
+    @FXML
+    private void handleJumpToSelectedPeerChat() {
+        Peer selectedPeer = (peerListView != null) ? peerListView.getSelectionModel().getSelectedItem() : null;
+        switchToPage(chatHistoryPageRoot, navChatHistoryButton);
+        if (chatInputField != null) {
+            if (selectedPeer != null) {
+                chatInputField.setPromptText("Nhập tin nhắn mã hóa AES-256-GCM gửi tới " + selectedPeer.hostName() + " (" + selectedPeer.endpoint() + ")...");
+            }
+            chatInputField.requestFocus();
+        }
+    }
+
+    private void updateSelectedPeerContextUI(Peer selectedPeer) {
+        if (selectedPeer == null) {
+            if (sidebarActivePeerNameLabel != null) {
+                sidebarActivePeerNameLabel.setText("Chưa chọn");
+            }
+            if (sidebarActivePeerIpLabel != null) {
+                sidebarActivePeerIpLabel.setText("—");
+            }
+            if (activePeerDetailLabel != null) {
+                activePeerDetailLabel.setText("Chưa chọn thiết bị");
+            }
+        } else {
+            String lockInfo = selectedPeer.pinProtected() ? " [PIN]" : "";
+            String rttInfo = (selectedPeer.latencyMs() >= 0) ? (" • " + selectedPeer.latencyMs() + " ms") : "";
+            if (sidebarActivePeerNameLabel != null) {
+                sidebarActivePeerNameLabel.setText(selectedPeer.hostName() + lockInfo);
+            }
+            if (sidebarActivePeerIpLabel != null) {
+                sidebarActivePeerIpLabel.setText(selectedPeer.endpoint() + rttInfo);
+            }
+            if (activePeerDetailLabel != null) {
+                activePeerDetailLabel.setText(selectedPeer.hostName() + " (" + selectedPeer.endpoint() + ")" + lockInfo + rttInfo);
+            }
+        }
+    }
+
+    private void configureHeaderQuickLinks() {
+        if (lanIpPillLabel != null) {
+            lanIpPillLabel.setOnMouseClicked(e -> handleShowPeersPage());
+            lanIpPillLabel.setTooltip(new Tooltip("Mở Radar Thiết Bị"));
+        }
+        if (radminIpPillLabel != null) {
+            radminIpPillLabel.setOnMouseClicked(e -> handleShowPeersPage());
+            radminIpPillLabel.setTooltip(new Tooltip("Mở Radar Thiết Bị"));
+        }
+        if (miniTransferStatusBox != null) {
+            Tooltip.install(miniTransferStatusBox, new Tooltip("Mở Trạm Truyền Tải"));
+        }
     }
 
     // ------------------------------------------------------------------------------------------
@@ -416,7 +687,7 @@ public class MainController implements PeerDiscoveryListener {
             aiProviderPillButton.setGraphicTextGap(5);
         }
         if (firewallConfigButton != null) {
-            firewallConfigButton.setGraphic(icon(Feather.SHIELD, 13, "#F59E0B"));
+            firewallConfigButton.setGraphic(icon(Feather.SHIELD, 13, "#FFFFFF"));
         }
         if (themeToggleButton != null) {
             updateThemeButtonGraphic(MainApplication.isDarkThemeActive());
@@ -425,28 +696,28 @@ public class MainController implements PeerDiscoveryListener {
             connectDirectIpButton.setGraphic(icon(Feather.LINK, 13, "#FFFFFF"));
         }
         if (copyInviteTokenButton != null) {
-            copyInviteTokenButton.setGraphic(icon(Feather.COPY, 12, "#3B82F6"));
+            copyInviteTokenButton.setGraphic(icon(Feather.COPY, 13, "#FFFFFF"));
         }
         if (deepScanButton != null) {
-            deepScanButton.setGraphic(icon(Feather.RADIO, 12, "#3B82F6"));
+            deepScanButton.setGraphic(icon(Feather.RADIO, 13, "#059669"));
         }
         if (searchIconHolder != null) {
             searchIconHolder.setGraphic(icon(Feather.SEARCH, 14, "#8B949E"));
         }
         if (aiPreviewFileButton != null) {
-            aiPreviewFileButton.setGraphic(icon(Feather.ZAP, 13, "#3B82F6"));
+            aiPreviewFileButton.setGraphic(icon(Feather.ZAP, 13, "#7C3AED"));
         }
         if (shareFolderZipButton != null) {
-            shareFolderZipButton.setGraphic(icon(Feather.ARCHIVE, 13, "#3B82F6"));
+            shareFolderZipButton.setGraphic(icon(Feather.ARCHIVE, 13, "#D97706"));
         }
         if (chooseSharedFolderButton != null) {
-            chooseSharedFolderButton.setGraphic(icon(Feather.FOLDER, 13, "#8B949E"));
+            chooseSharedFolderButton.setGraphic(icon(Feather.FOLDER, 13, "#0D9488"));
         }
         if (refreshFilesButton != null) {
-            refreshFilesButton.setGraphic(icon(Feather.REFRESH_CW, 13, "#8B949E"));
+            refreshFilesButton.setGraphic(icon(Feather.REFRESH_CW, 13, "#2563EB"));
         }
         if (aiDiagnoseNetworkButton != null) {
-            aiDiagnoseNetworkButton.setGraphic(icon(Feather.ACTIVITY, 13, "#3B82F6"));
+            aiDiagnoseNetworkButton.setGraphic(icon(Feather.ACTIVITY, 13, "#FFFFFF"));
         }
         if (exportCsvButton != null) {
             exportCsvButton.setGraphic(icon(Feather.DOWNLOAD, 13, "#FFFFFF"));
@@ -455,25 +726,88 @@ public class MainController implements PeerDiscoveryListener {
             sendChatButton.setGraphic(icon(Feather.SEND, 13, "#FFFFFF"));
         }
         if (broadcastChatButton != null) {
-            broadcastChatButton.setGraphic(icon(Feather.RADIO, 13, "#3B82F6"));
+            broadcastChatButton.setGraphic(icon(Feather.RADIO, 13, "#FFFFFF"));
         }
         if (downloadSelectedButton != null) {
             downloadSelectedButton.setGraphic(icon(Feather.DOWNLOAD_CLOUD, 14, "#FFFFFF"));
         }
         if (chooseFileButton != null) {
-            chooseFileButton.setGraphic(icon(Feather.UPLOAD, 13, "#3B82F6"));
+            chooseFileButton.setGraphic(icon(Feather.UPLOAD, 13, "#FFFFFF"));
         }
         if (pushFolderButton != null) {
-            pushFolderButton.setGraphic(icon(Feather.FOLDER_PLUS, 13, "#3B82F6"));
+            pushFolderButton.setGraphic(icon(Feather.FOLDER_PLUS, 13, "#FFFFFF"));
         }
         if (pauseButton != null) {
-            pauseButton.setGraphic(icon(Feather.PAUSE, 13, "#F59E0B"));
+            pauseButton.setGraphic(icon(Feather.PAUSE, 13, "#D97706"));
         }
         if (resumeButton != null) {
-            resumeButton.setGraphic(icon(Feather.PLAY, 13, "#10B981"));
+            resumeButton.setGraphic(icon(Feather.PLAY, 13, "#059669"));
         }
         if (cancelButton != null) {
-            cancelButton.setGraphic(icon(Feather.X_CIRCLE, 13, "#EF4444"));
+            cancelButton.setGraphic(icon(Feather.X_CIRCLE, 13, "#E11D48"));
+        }
+
+        // --- Sidebar Navigation Rail Icons ---
+        if (navFilesButton != null) {
+            navFilesButton.setGraphic(icon(Feather.FOLDER, 15, "#3B82F6"));
+            navFilesButton.setGraphicTextGap(10);
+        }
+        if (navPeersButton != null) {
+            navPeersButton.setGraphic(icon(Feather.RADIO, 15, "#10B981"));
+            navPeersButton.setGraphicTextGap(10);
+        }
+        if (navTelemetryButton != null) {
+            navTelemetryButton.setGraphic(icon(Feather.ACTIVITY, 15, "#F59E0B"));
+            navTelemetryButton.setGraphicTextGap(10);
+        }
+        if (navChatHistoryButton != null) {
+            navChatHistoryButton.setGraphic(icon(Feather.MESSAGE_SQUARE, 15, "#7C3AED"));
+            navChatHistoryButton.setGraphicTextGap(10);
+        }
+        if (navSettingsButton != null) {
+            navSettingsButton.setGraphic(icon(Feather.SHIELD, 15, "#0D9488"));
+            navSettingsButton.setGraphicTextGap(10);
+        }
+
+        // --- Cross-Page Action Link Icons ---
+        if (navToTelemetryFromFilesButton != null) {
+            navToTelemetryFromFilesButton.setGraphic(icon(Feather.BAR_CHART_2, 13, "#7C3AED"));
+        }
+        if (peerViewFilesLinkButton != null) {
+            peerViewFilesLinkButton.setGraphic(icon(Feather.FOLDER, 13, "#FFFFFF"));
+        }
+        if (peerSendFileLinkButton != null) {
+            peerSendFileLinkButton.setGraphic(icon(Feather.UPLOAD, 13, "#FFFFFF"));
+        }
+        if (peerSendFolderLinkButton != null) {
+            peerSendFolderLinkButton.setGraphic(icon(Feather.FOLDER_PLUS, 13, "#FFFFFF"));
+        }
+        if (peerOpenChatLinkButton != null) {
+            peerOpenChatLinkButton.setGraphic(icon(Feather.MESSAGE_CIRCLE, 13, "#FFFFFF"));
+        }
+        if (peerOpenSettingsLinkButton != null) {
+            peerOpenSettingsLinkButton.setGraphic(icon(Feather.LOCK, 13, "#0D9488"));
+        }
+        if (backToFilesFromTelemetryButton != null) {
+            backToFilesFromTelemetryButton.setGraphic(icon(Feather.ARROW_LEFT, 13, "#2563EB"));
+        }
+        if (telemetryJumpToQosButton != null) {
+            telemetryJumpToQosButton.setGraphic(icon(Feather.SLIDERS, 12, "#D97706"));
+        }
+        if (chatSelectPeerLinkButton != null) {
+            chatSelectPeerLinkButton.setGraphic(icon(Feather.USERS, 12, "#D97706"));
+        }
+        if (settingsChooseFolderButton != null) {
+            settingsChooseFolderButton.setGraphic(icon(Feather.FOLDER, 13, "#D97706"));
+        }
+        if (settingsGoToFilesButton != null) {
+            settingsGoToFilesButton.setGraphic(icon(Feather.EXTERNAL_LINK, 12, "#0D9488"));
+        }
+        if (settingsAiConfigButton != null) {
+            settingsAiConfigButton.setGraphic(icon(Feather.CPU, 13, "#FFFFFF"));
+        }
+        if (miniOpenTelemetryButton != null) {
+            miniOpenTelemetryButton.setGraphic(icon(Feather.ACTIVITY, 12, "#2563EB"));
         }
     }
 
@@ -483,10 +817,10 @@ public class MainController implements PeerDiscoveryListener {
         }
         if (isDark) {
             themeToggleButton.setText("Light Mode");
-            themeToggleButton.setGraphic(icon(Feather.SUN, 13, "#F59E0B"));
+            themeToggleButton.setGraphic(icon(Feather.SUN, 13, "#D97706"));
         } else {
             themeToggleButton.setText("Dark Mode");
-            themeToggleButton.setGraphic(icon(Feather.MOON, 13, "#3B82F6"));
+            themeToggleButton.setGraphic(icon(Feather.MOON, 13, "#2563EB"));
         }
     }
 
@@ -499,10 +833,12 @@ public class MainController implements PeerDiscoveryListener {
         Label titleLabel = new Label(title);
         titleLabel.getStyleClass().add("empty-placeholder-title");
 
-        Label subLabel = new Label(subtitle);
-        subLabel.getStyleClass().add("empty-placeholder-subtitle");
-
-        box.getChildren().addAll(iconNode, titleLabel, subLabel);
+        box.getChildren().addAll(iconNode, titleLabel);
+        if (subtitle != null && !subtitle.isBlank()) {
+            Label subLabel = new Label(subtitle);
+            subLabel.getStyleClass().add("empty-placeholder-subtitle");
+            box.getChildren().add(subLabel);
+        }
         return box;
     }
 

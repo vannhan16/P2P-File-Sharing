@@ -349,7 +349,10 @@ public class SharedFolderManager implements AutoCloseable {
         Path folder = this.sharedFolderPath;
         ensureDirectoryExists(folder);
 
-        File[] files = folder.toFile().listFiles(File::isFile);
+        File[] files = folder.toFile().listFiles(f -> f.isFile()
+                && !f.getName().equalsIgnoreCase(".gitkeep")
+                && !f.getName().endsWith(".part")
+                && !f.getName().endsWith(".part.meta"));
         if (files == null || files.length == 0) {
             cachedSharedFiles.clear();
             return List.of();
@@ -388,7 +391,10 @@ public class SharedFolderManager implements AutoCloseable {
                 Path folder = sharedFolderPath;
                 ensureDirectoryExists(folder);
 
-                File[] files = folder.toFile().listFiles(File::isFile);
+                File[] files = folder.toFile().listFiles(f -> f.isFile()
+                && !f.getName().equalsIgnoreCase(".gitkeep")
+                && !f.getName().endsWith(".part")
+                && !f.getName().endsWith(".part.meta"));
                 if (files == null || files.length == 0) {
                     cachedSharedFiles.clear();
                     updateProgress(1.0, 1.0);
