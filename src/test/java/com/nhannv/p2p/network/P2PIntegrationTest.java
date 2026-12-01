@@ -261,4 +261,39 @@ class P2PIntegrationTest {
             assertEquals("Antigravit", chunkContent);
         }
     }
+
+    @Test
+    void testEcdhEncryptedChatProtocolOverStream() throws Exception {
+        CompletableFuture<String> receivedSender = new CompletableFuture<>();
+        CompletableFuture<String> receivedMessage = new CompletableFuture<>();
+        p2pServer.setChatMessageCallback((sender, msg) -> {
+            receivedSender.complete(sender);
+            receivedMessage.complete(msg);
+        });
+
+        String expectedMessage = "Xin chào Peer! Tin nhắn mã hóa tự động qua ECDH P-256 + AES-256-GCM.";
+        try (PipeChannel pipe = new PipeChannel()) {
+            CompletableFuture<Void> serverFuture = CompletableFuture.runAsync(() -> {
+                try {
+                    p2pServer.handleChatMessageCommand(pipe.serverDis, pipe.serverDos, TEST_IP);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+
+            CompletableFuture<Void> clientFuture = CompletableFuture.runAsync(() -> {
+                try {
+                    P2PServer.sendChatPayloadOverStream(pipe.clientDis, pipe.clientDos, "Laptop-A", expectedMessage);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+
+            serverFuture.get(3, TimeUnit.SECONDS);
+            clientFuture.get(3, TimeUnit.SECONDS);
+
+            assertEquals("Laptop-A (" + TEST_IP + ")", receivedSender.get(2, TimeUnit.SECONDS));
+            assertEquals(expectedMessage, receivedMessage.get(2, TimeUnit.SECONDS));
+        }
+    }
 }

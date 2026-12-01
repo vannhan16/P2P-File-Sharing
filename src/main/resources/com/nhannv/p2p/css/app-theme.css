@@ -795,3 +795,39 @@
 .btn-teal-soft:hover {
     -fx-background-color: rgba(13, 148, 136, 0.22) !important;
 }
+
+/* Compact Table Row Download Button & Sidebar Mini Button */
+.btn-table-download {
+    -fx-background-color: #2563EB !important;
+    -fx-border-color: #1D4ED8 !important;
+    -fx-border-width: 1px;
+    -fx-text-fill: #FFFFFF !important;
+    -fx-font-weight: bold;
+    -fx-font-size: 11.5px;
+    -fx-padding: 3px 10px 3px 10px;
+    -fx-background-radius: 6px;
+    -fx-border-radius: 6px;
+    -fx-cursor: hand;
+}
+.btn-table-download:hover {
+    -fx-background-color: #1D4ED8 !important;
+}
+
+.btn-compact-blue {
+    -fx-background-color: rgba(37, 99, 235, 0.12) !important;
+    -fx-border-color: rgba(37, 99, 235, 0.35) !important;
+    -fx-border-width: 1px;
+    -fx-text-fill: #2563EB !important;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-padding: 2px 8px 2px 8px;
+    -fx-background-radius: 5px;
+    -fx-border-radius: 5px;
+    -fx-cursor: hand;
+}
+.root:not(.theme-light) .btn-compact-blue {
+    -fx-text-fill: #60A5FA !important;
+}
+.btn-compact-blue:hover {
+    -fx-background-color: rgba(37, 99, 235, 0.24) !important;
+}

@@ -9,7 +9,7 @@
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- Minimalist Crafted Desktop UI Shell: Top Header + Left Nav Rail + Multi-Page Viewport + Colored Mini Transfer Bar -->
+<!-- Minimalist Crafted Desktop UI Shell: Top Header + Left Nav Rail + Multi-Page Viewport + Auto-Hiding Bottom Process Bar -->
 <BorderPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.nhannv.p2p.ui.MainController"
             prefWidth="1320" prefHeight="820">
@@ -89,15 +89,15 @@
 
             <Region VBox.vgrow="ALWAYS"/>
 
-            <!-- Compact Active Peer Card -->
+            <!-- Compact Active Peer Card (No text truncation) -->
             <VBox styleClass="sidebar-peer-context-card" spacing="4">
                 <HBox alignment="CENTER_LEFT" spacing="6">
-                    <Label text="PEER ĐANG CHỌN" styleClass="section-header"/>
+                    <Label text="THIẾT BỊ ĐÍCH" styleClass="section-header"/>
                     <Region HBox.hgrow="ALWAYS"/>
                     <Button fx:id="sidebarSwitchPeerButton"
                             text="Chọn"
                             onAction="#handleShowPeersPage"
-                            styleClass="btn-blue-soft"/>
+                            styleClass="btn-compact-blue"/>
                 </HBox>
                 <Label fx:id="sidebarActivePeerNameLabel"
                        text="Chưa chọn"
@@ -116,9 +116,9 @@
         <StackPane fx:id="contentStackPane" styleClass="content-viewport"/>
     </center>
 
-    <!-- 4. SMART MINI TRANSFER BAR AT BOTTOM (Distinct Button Colors for Pause / Resume / Cancel / Detail) -->
+    <!-- 4. SMART MINI TRANSFER BAR AT BOTTOM (Controls & Progress Hidden Until a Process Runs) -->
     <bottom>
-        <HBox styleClass="mini-transfer-bar" alignment="CENTER_LEFT" spacing="12" prefHeight="52" minHeight="52">
+        <HBox styleClass="mini-transfer-bar" alignment="CENTER_LEFT" spacing="12" prefHeight="48" minHeight="48">
 
             <HBox fx:id="miniTransferStatusBox"
                   alignment="CENTER_LEFT"
@@ -130,18 +130,24 @@
                        text="Sẵn sàng"
                        maxWidth="Infinity"
                        HBox.hgrow="ALWAYS"/>
+            </HBox>
+
+            <!-- Active Process Controls Container: Only visible when a task or download is running/paused -->
+            <HBox fx:id="bottomProcessControlsBox"
+                  alignment="CENTER_RIGHT"
+                  spacing="8"
+                  visible="false"
+                  managed="false">
                 <Label fx:id="liveSpeedBadgeLabel"
                        text="0.00 MB/s"
                        styleClass="mono-metric-large"/>
-            </HBox>
 
-            <ProgressBar fx:id="transferProgressBar"
-                         progress="0.0"
-                         prefWidth="220"
-                         minWidth="160"
-                         styleClass="thin-progress-bar"/>
+                <ProgressBar fx:id="transferProgressBar"
+                             progress="0.0"
+                             prefWidth="200"
+                             minWidth="150"
+                             styleClass="thin-progress-bar"/>
 
-            <HBox alignment="CENTER_RIGHT" spacing="7">
                 <Button fx:id="pauseButton"
                         text="Tạm dừng"
                         onAction="#handlePauseDownload"

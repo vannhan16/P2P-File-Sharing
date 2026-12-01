@@ -30,9 +30,12 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.concurrent.Task;
+import javafx.concurrent.Worker;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
+import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.chart.AreaChart;
 import javafx.scene.chart.NumberAxis;
@@ -42,9 +45,11 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
@@ -203,6 +208,9 @@ public class MainController implements PeerDiscoveryListener {
     private TableColumn<SharedFile, String> fileHashColumn;
 
     @FXML
+    private TableColumn<SharedFile, String> fileActionColumn;
+
+    @FXML
     private HBox chunkMatrixContainer;
 
     @FXML
@@ -328,6 +336,9 @@ public class MainController implements PeerDiscoveryListener {
     private HBox miniTransferStatusBox;
 
     @FXML
+    private HBox bottomProcessControlsBox;
+
+    @FXML
     private Button miniOpenTelemetryButton;
 
     // Root containers of the 5 modular FXML pages
@@ -373,6 +384,9 @@ public class MainController implements PeerDiscoveryListener {
 
     @FXML
     private Button telemetryJumpToQosButton;
+
+    @FXML
+    private ComboBox<Peer> chatTargetPeerComboBox;
 
     @FXML
     private Button chatSelectPeerLinkButton;
@@ -429,8 +443,21 @@ public class MainController implements PeerDiscoveryListener {
         ));
         peerCountLabel.textProperty().bind(Bindings.size(peerList).asString("(%d)"));
 
+        if (chatTargetPeerComboBox != null) {
+            chatTargetPeerComboBox.setItems(peerList);
+            chatTargetPeerComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldP, newP) -> {
+                if (newP != null && !newP.equals(peerListView.getSelectionModel().getSelectedItem())) {
+                    peerListView.getSelectionModel().select(newP);
+                }
+            });
+        }
+
         peerListView.getSelectionModel().selectedItemProperty().addListener((obs, oldPeer, selectedPeer) -> {
             updateSelectedPeerContextUI(selectedPeer);
+            if (chatTargetPeerComboBox != null && selectedPeer != null
+                    && !selectedPeer.equals(chatTargetPeerComboBox.getValue())) {
+                chatTargetPeerComboBox.setValue(selectedPeer);
+            }
             if (selectedPeer != null) {
                 fetchFilesFromPeersAsync(List.of(selectedPeer));
             }
@@ -1115,6 +1142,39 @@ public class MainController implements PeerDiscoveryListener {
                 }
             }
         });
+
+        if (fileActionColumn != null) {
+            fileActionColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().fileName()));
+            fileActionColumn.setCellFactory(col -> new TableCell<>() {
+                private final Button rowDownloadBtn = new Button("Tải xuống");
+
+                {
+                    rowDownloadBtn.getStyleClass().add("btn-table-download");
+                    rowDownloadBtn.setGraphic(icon(Feather.DOWNLOAD_CLOUD, 12, "#FFFFFF"));
+                    rowDownloadBtn.setGraphicTextGap(5);
+                    rowDownloadBtn.setOnAction(e -> {
+                        if (getTableRow() != null && getTableRow().getItem() != null) {
+                            SharedFile sf = getTableRow().getItem();
+                            sharedFileTable.getSelectionModel().select(sf);
+                            downloadFileWithSaveDialog(sf);
+                        }
+                    });
+                }
+
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || getTableRow() == null || getTableRow().getItem() == null) {
+                        setGraphic(null);
+                        setText(null);
+                    } else {
+                        setAlignment(Pos.CENTER);
+                        setGraphic(rowDownloadBtn);
+                        setText(null);
+                    }
+                }
+            });
+        }
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1556,14 +1616,22 @@ public class MainController implements PeerDiscoveryListener {
             return;
         }
 
-        Peer selectedPeer = peerListView.getSelectionModel().getSelectedItem();
+        Peer selectedPeer = (chatTargetPeerComboBox != null && chatTargetPeerComboBox.getValue() != null)
+                ? chatTargetPeerComboBox.getValue()
+                : peerListView.getSelectionModel().getSelectedItem();
         if (selectedPeer == null) {
             if (!peerList.isEmpty()) {
                 selectedPeer = peerList.get(0);
+                peerListView.getSelectionModel().select(selectedPeer);
+            } else if (directIpTextField != null && directIpTextField.getText() != null
+                    && !directIpTextField.getText().trim().isEmpty()) {
+                Peer.InviteToken invite = Peer.parseInviteToken(directIpTextField.getText().trim(), P2PServer.DEFAULT_PORT);
+                selectedPeer = new Peer(invite.host(), invite.port(), "Peer-" + invite.host(), System.currentTimeMillis(), false, -1L);
             } else {
                 Alert alert = new Alert(Alert.AlertType.WARNING);
                 alert.setTitle("Chưa chọn Peer để gửi tin nhắn");
-                alert.setHeaderText("Vui lòng chọn một thiết bị ở Radar bên trái hoặc kết nối tới một Peer trước!");
+                alert.setHeaderText("Chưa có thiết bị Peer nào được chọn!");
+                alert.setContentText("Hãy chọn một thiết bị ở hộp chọn góc trên hoặc kết nối tới một Peer trong trang Radar Thiết Bị.");
                 alert.showAndWait();
                 return;
             }
@@ -1595,17 +1663,17 @@ public class MainController implements PeerDiscoveryListener {
         appendChatLog("Bạn -> " + (recipients.size() == 1 ? recipients.get(0).hostName() : ("Tất cả (" + recipients.size() + " Peers)")),
                 plainMessage);
 
-        Thread t = new Thread(() -> {
+        AppThreadPool.execute(() -> {
             for (Peer peer : recipients) {
                 try {
                     P2PServer.sendChatMessageToPeer(peer, myName, plainMessage, pin);
                 } catch (Exception e) {
-                    appendNetworkLog("Không gửi được tin nhắn Chat tới " + peer.endpoint() + ": " + e.getMessage());
+                    String err = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                    appendNetworkLog("Không gửi được tin nhắn Chat tới " + peer.endpoint() + ": " + err);
+                    appendChatLog("Hệ thống", "Không gửi được tới " + peer.hostName() + " (" + peer.endpoint() + "): " + err);
                 }
             }
-        }, "p2p-encrypted-chat-sender");
-        t.setDaemon(true);
-        t.start();
+        });
     }
 
     private void appendChatLog(String sender, String message) {
@@ -2350,12 +2418,26 @@ public class MainController implements PeerDiscoveryListener {
     @Override
     public void onPeerDiscovered(Peer peer) {
         runOnFxThread(() -> {
+            Peer previouslySelected = peerListView.getSelectionModel().getSelectedItem();
             int index = indexOfPeer(peer);
             if (index >= 0) {
                 peerList.set(index, peer);
             } else {
                 peerList.add(peer);
                 appendNetworkLog("Phát hiện Peer mới: " + peer);
+            }
+
+            if (previouslySelected != null && previouslySelected.isSamePeer(peer)) {
+                peerListView.getSelectionModel().select(peer);
+                if (chatTargetPeerComboBox != null) {
+                    chatTargetPeerComboBox.setValue(peer);
+                }
+            } else if (previouslySelected == null && !peerList.isEmpty()) {
+                Peer first = peerList.get(0);
+                peerListView.getSelectionModel().select(first);
+                if (chatTargetPeerComboBox != null) {
+                    chatTargetPeerComboBox.setValue(first);
+                }
             }
             fetchFilesFromPeersAsync(List.of(peer));
         });
@@ -2567,22 +2649,75 @@ public class MainController implements PeerDiscoveryListener {
         AppThreadPool.execute(refreshTask);
     }
 
+    private File lastSaveDirectory = new File(P2PServer.DOWNLOADS_DIR_NAME);
+
     @FXML
     private void handleDownloadSelectedFile() {
         SharedFile selectedFile = sharedFileTable.getSelectionModel().getSelectedItem();
         if (selectedFile == null) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Chưa chọn tệp để tải");
-            alert.setHeaderText("Vui lòng chọn một tệp trong bảng danh sách ở giữa!");
-            alert.setContentText("Hãy bấm chọn một tệp từ danh sách trước khi bấm \"Tải tệp\".");
+            alert.setHeaderText("Vui lòng bấm nút \"Tải xuống\" trên hàng của tệp bạn muốn tải!");
             alert.showAndWait();
             return;
         }
+        downloadFileWithSaveDialog(selectedFile);
+    }
 
-        Task<DownloadResult> downloadTask = downloadManager.startDownload(selectedFile);
+    private void downloadFileWithSaveDialog(SharedFile selectedFile) {
+        if (selectedFile == null) {
+            return;
+        }
+        FileChooser saver = new FileChooser();
+        saver.setTitle("Chọn vị trí lưu tệp \"" + selectedFile.fileName() + "\"");
+        saver.setInitialFileName(selectedFile.fileName());
+        saver.getExtensionFilters().add(new FileChooser.ExtensionFilter("Tất cả tệp", "*.*"));
+
+        try {
+            if (lastSaveDirectory != null) {
+                if (!lastSaveDirectory.exists()) {
+                    lastSaveDirectory.mkdirs();
+                }
+                if (lastSaveDirectory.exists() && lastSaveDirectory.isDirectory()) {
+                    saver.setInitialDirectory(lastSaveDirectory);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        Window owner = (sharedFileTable != null && sharedFileTable.getScene() != null)
+                ? sharedFileTable.getScene().getWindow()
+                : null;
+        File destinationFile = saver.showSaveDialog(owner);
+        if (destinationFile == null) {
+            return;
+        }
+        if (destinationFile.getParentFile() != null) {
+            lastSaveDirectory = destinationFile.getParentFile();
+        }
+
+        Task<DownloadResult> downloadTask = downloadManager.startDownload(selectedFile, destinationFile);
         if (downloadTask != null) {
             attachDownloadAuthFailureAlert(downloadTask, selectedFile.ownerDisplay());
             bindUiToTask(downloadTask);
+        }
+    }
+
+    @FXML
+    private void handleSendFileOrFolder(ActionEvent event) {
+        MenuItem sendFileItem = new MenuItem("Gửi Tệp đơn lẻ...");
+        sendFileItem.setGraphic(icon(Feather.FILE, 13, "#059669"));
+        sendFileItem.setOnAction(e -> handleChooseFile());
+
+        MenuItem sendFolderItem = new MenuItem("Gửi cả Thư mục (Tự động nén ZIP)...");
+        sendFolderItem.setGraphic(icon(Feather.FOLDER_PLUS, 13, "#D97706"));
+        sendFolderItem.setOnAction(e -> handlePushDirectory());
+
+        ContextMenu menu = new ContextMenu(sendFileItem, sendFolderItem);
+        if (event != null && event.getSource() instanceof Node sourceNode) {
+            menu.show(sourceNode, Side.BOTTOM, 0, 4);
+        } else if (chooseFileButton != null) {
+            menu.show(chooseFileButton, Side.BOTTOM, 0, 4);
         }
     }
 
@@ -2610,6 +2745,7 @@ public class MainController implements PeerDiscoveryListener {
         downloadManager.cancelCurrentDownload();
         transferProgressBar.progressProperty().unbind();
         transferProgressBar.setProgress(0.0);
+        setBottomProcessControlsVisible(false, false, false);
         setStatus("Đã hủy tải và xóa tệp tạm (.part).");
     }
 
@@ -2764,12 +2900,54 @@ public class MainController implements PeerDiscoveryListener {
         }
     }
 
+    private void setNodeVisible(Node node, boolean visible) {
+        if (node != null) {
+            node.setVisible(visible);
+            node.setManaged(visible);
+        }
+    }
+
+    private void setBottomProcessControlsVisible(boolean barVisible, boolean isDownloadRunning, boolean isDownloadPaused) {
+        setNodeVisible(bottomProcessControlsBox, barVisible);
+        if (barVisible) {
+            setNodeVisible(pauseButton, isDownloadRunning);
+            setNodeVisible(resumeButton, isDownloadPaused);
+            setNodeVisible(cancelButton, isDownloadRunning || isDownloadPaused);
+            setNodeVisible(miniOpenTelemetryButton, true);
+        }
+    }
+
     private void bindUiToTask(Task<?> task) {
+        if (task == null) {
+            return;
+        }
         transferProgressBar.progressProperty().unbind();
         statusLabel.textProperty().unbind();
 
         transferProgressBar.progressProperty().bind(task.progressProperty());
         statusLabel.textProperty().bind(task.messageProperty());
+
+        boolean isDownloadTask = downloadManager.isDownloading();
+        setBottomProcessControlsVisible(true, isDownloadTask, false);
+
+        task.stateProperty().addListener((obs, oldState, newState) -> {
+            if (newState == Worker.State.RUNNING || newState == Worker.State.SCHEDULED) {
+                setBottomProcessControlsVisible(true, downloadManager.isDownloading(), false);
+            } else if (newState == Worker.State.SUCCEEDED
+                    || newState == Worker.State.CANCELLED
+                    || newState == Worker.State.FAILED) {
+                Object result = null;
+                try {
+                    result = task.getValue();
+                } catch (Exception ignored) {
+                }
+                if (result == DownloadResult.PAUSED) {
+                    setBottomProcessControlsVisible(true, false, true);
+                } else if (!downloadManager.isDownloading()) {
+                    setBottomProcessControlsVisible(false, false, false);
+                }
+            }
+        });
     }
 
     private Peer findPeerByEndpoint(String host, int port) {

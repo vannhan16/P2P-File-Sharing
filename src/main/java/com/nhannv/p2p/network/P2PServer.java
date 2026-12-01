@@ -26,10 +26,12 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
+import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -513,25 +515,36 @@ public class P2PServer implements Runnable, AutoCloseable {
         receivePushedStream(rawFileName, totalBytes, expectedSha256, dis, dos, senderIp);
     }
 
-    private void handleChatMessageCommand(DataInputStream dis, DataOutputStream dos, String senderIp)
+    void handleChatMessageCommand(DataInputStream dis, DataOutputStream dos, String senderIp)
             throws IOException {
         String senderName = dis.readUTF();
-
-        if (!authenticateClient(dis, dos, senderIp, CMD_CHAT_MESSAGE)) {
-            dos.writeUTF(STATUS_AUTH_FAILED);
-            dos.flush();
-            return;
+        if (discoveryService != null) {
+            discoveryService.registerPeerFromPing(senderIp, senderName);
         }
 
-        String encryptedBase64 = dis.readUTF();
         String decryptedText;
         try {
-            // [S2 Fix]: Decrypt bằng khóa dẫn xuất từ PIN của máy mình (PIN không gửi qua mạng)
-            decryptedText = CryptoUtil.decryptTextFromBase64(encryptedBase64, securityPinCode);
-        } catch (GeneralSecurityException e) {
+            // [S2 ECDH + AES-256-GCM]: Trao đổi khóa tạm thời ECDH P-256 tự động giữa 2 Peer
+            KeyPair serverKp = CryptoUtil.generateEcdhKeyPair();
+            byte[] serverPub = serverKp.getPublic().getEncoded();
+            dos.writeInt(serverPub.length);
+            dos.write(serverPub);
+            dos.flush();
+
+            int clientPubLen = dis.readInt();
+            if (clientPubLen <= 0 || clientPubLen > 1024) {
+                throw new GeneralSecurityException("Kích thước khóa ECDH không hợp lệ: " + clientPubLen);
+            }
+            byte[] clientPub = new byte[clientPubLen];
+            dis.readFully(clientPub);
+
+            SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(serverKp.getPrivate(), clientPub);
+            String encryptedBase64 = dis.readUTF();
+            decryptedText = CryptoUtil.decryptTextWithKey(encryptedBase64, sessionKey);
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
             dos.writeUTF(STATUS_AUTH_FAILED);
             dos.flush();
-            logServerEvent("Không thể giải mã tin nhắn từ " + senderIp + " (Sai khóa bảo mật)!");
+            logServerEvent("Không thể giải mã tin nhắn từ " + senderIp + ": " + e.getMessage());
             return;
         }
 
@@ -539,7 +552,7 @@ public class P2PServer implements Runnable, AutoCloseable {
         dos.flush();
 
         String senderDisplay = senderName + " (" + senderIp + ")";
-        logServerEvent("[CHAT AES-256] Nhận tin nhắn từ " + senderDisplay + ": " + decryptedText);
+        logServerEvent("[CHAT ECDH-AES256] Nhận tin nhắn từ " + senderDisplay + ": " + decryptedText);
         BiConsumer<String, String> cb = this.chatMessageCallback;
         if (cb != null) {
             cb.accept(senderDisplay, decryptedText);
@@ -876,7 +889,7 @@ public class P2PServer implements Runnable, AutoCloseable {
     }
 
     /**
-     * Gửi tin nhắn chat bảo mật tới Peer đích bằng AES-256-GCM.
+     * Gửi tin nhắn chat bảo mật tới Peer đích bằng bắt tay khóa ECDH P-256 + mã hóa AES-256-GCM.
      */
     public static void sendChatMessageToPeer(
             Peer targetPeer,
@@ -885,11 +898,10 @@ public class P2PServer implements Runnable, AutoCloseable {
             String authPin
     ) throws Exception {
         Objects.requireNonNull(targetPeer, "targetPeer");
-        String pin = (authPin == null) ? "" : authPin.trim();
-        String encryptedPayload = CryptoUtil.encryptTextToBase64(plainMessage, pin);
+        int port = targetPeer.tcpPort() > 0 ? targetPeer.tcpPort() : DEFAULT_PORT;
 
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(targetPeer.ipAddress(), targetPeer.tcpPort()), LIST_CONNECT_TIMEOUT_MS);
+            socket.connect(new InetSocketAddress(targetPeer.ipAddress(), port), LIST_CONNECT_TIMEOUT_MS);
             socket.setSoTimeout(SOCKET_TIMEOUT_MS);
             socket.setTcpNoDelay(true);
 
@@ -897,21 +909,40 @@ public class P2PServer implements Runnable, AutoCloseable {
                  DataInputStream dis = new DataInputStream(new BufferedInputStream(socket.getInputStream()))) {
 
                 dos.writeUTF(CMD_CHAT_MESSAGE);
-                dos.writeUTF(senderName == null || senderName.isBlank() ? "Peer" : senderName);
-                dos.flush();
-
-                if (!performClientAuth(dis, dos, pin, CMD_CHAT_MESSAGE)) {
-                    throw new IOException("Peer " + targetPeer.endpoint() + " từ chối tin nhắn do sai mã PIN (AUTH_FAILED)!");
-                }
-
-                dos.writeUTF(encryptedPayload);
-                dos.flush();
-
-                String response = dis.readUTF();
-                if (STATUS_AUTH_FAILED.equals(response)) {
-                    throw new IOException("Peer " + targetPeer.endpoint() + " không thể giải mã tin nhắn (Sai mã PIN)!");
-                }
+                sendChatPayloadOverStream(dis, dos, senderName, plainMessage);
             }
+        }
+    }
+
+    static void sendChatPayloadOverStream(
+            DataInputStream dis,
+            DataOutputStream dos,
+            String senderName,
+            String plainMessage
+    ) throws Exception {
+        dos.writeUTF(senderName == null || senderName.isBlank() ? "Peer" : senderName);
+        dos.flush();
+
+        int serverPubLen = dis.readInt();
+        if (serverPubLen <= 0 || serverPubLen > 1024) {
+            throw new IOException("Phản hồi khóa ECDH từ Peer không hợp lệ: " + serverPubLen);
+        }
+        byte[] serverPub = new byte[serverPubLen];
+        dis.readFully(serverPub);
+
+        KeyPair clientKp = CryptoUtil.generateEcdhKeyPair();
+        byte[] clientPub = clientKp.getPublic().getEncoded();
+        dos.writeInt(clientPub.length);
+        dos.write(clientPub);
+
+        SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(clientKp.getPrivate(), serverPub);
+        String encryptedPayload = CryptoUtil.encryptTextWithKey(plainMessage, sessionKey);
+        dos.writeUTF(encryptedPayload);
+        dos.flush();
+
+        String response = dis.readUTF();
+        if (!STATUS_OK.equals(response)) {
+            throw new IOException("Peer không thể giải mã tin nhắn (" + response + ")!");
         }
     }
 

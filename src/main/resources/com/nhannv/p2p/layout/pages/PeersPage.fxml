@@ -8,7 +8,7 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- PAGE 2: RADAR THIẾT BỊ & KẾT NỐI (Minimalist, Zero Captions, Distinct Button Colors) -->
+<!-- PAGE 2: RADAR THIẾT BỊ & KẾT NỐI (Minimalist, Merged Send File/Folder Button) -->
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="peersPageRoot"
       styleClass="page-container"
@@ -76,20 +76,11 @@
                             maxWidth="Infinity"
                             styleClass="btn-primary"/>
 
-                    <HBox spacing="10">
-                        <Button fx:id="peerSendFileLinkButton"
-                                text="Gửi Tệp"
-                                onAction="#handleChooseFile"
-                                maxWidth="Infinity"
-                                HBox.hgrow="ALWAYS"
-                                styleClass="btn-success"/>
-                        <Button fx:id="peerSendFolderLinkButton"
-                                text="Gửi Thư Mục"
-                                onAction="#handlePushDirectory"
-                                maxWidth="Infinity"
-                                HBox.hgrow="ALWAYS"
-                                styleClass="btn-warning"/>
-                    </HBox>
+                    <Button fx:id="peerSendFileLinkButton"
+                            text="Gửi Tệp / Thư mục"
+                            onAction="#handleSendFileOrFolder"
+                            maxWidth="Infinity"
+                            styleClass="btn-success"/>
 
                     <HBox spacing="10">
                         <Button fx:id="peerOpenChatLinkButton"

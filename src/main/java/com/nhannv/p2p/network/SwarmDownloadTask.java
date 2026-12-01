@@ -66,6 +66,7 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
     private final List<String> peerEndpoints;
     private final String authPin;
     private final Path downloadDirectory;
+    private final File customDestinationFile;
     private final Consumer<String> eventLogger;
     private final DoubleConsumer speedSampleCallback;
     private final Consumer<TransferHistoryItem> historyCallback;
@@ -86,13 +87,31 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
             Consumer<TransferHistoryItem> historyCallback,
             DownloadManager.ChunkMatrixCallback chunkMatrixCallback
     ) {
+        this(targetFile, peerEndpoints, authPin, null, eventLogger, speedSampleCallback, historyCallback, chunkMatrixCallback);
+    }
+
+    public SwarmDownloadTask(
+            SharedFile targetFile,
+            List<String> peerEndpoints,
+            String authPin,
+            File customDestinationFile,
+            Consumer<String> eventLogger,
+            DoubleConsumer speedSampleCallback,
+            Consumer<TransferHistoryItem> historyCallback,
+            DownloadManager.ChunkMatrixCallback chunkMatrixCallback
+    ) {
         this.targetFile = Objects.requireNonNull(targetFile, "targetFile");
         if (peerEndpoints == null || peerEndpoints.isEmpty()) {
             throw new IllegalArgumentException("Danh sách peerEndpoints không được rỗng");
         }
         this.peerEndpoints = List.copyOf(peerEndpoints);
         this.authPin = (authPin == null) ? "" : authPin.trim();
-        this.downloadDirectory = Path.of(P2PServer.DOWNLOADS_DIR_NAME).toAbsolutePath();
+        this.customDestinationFile = customDestinationFile;
+        if (customDestinationFile != null && customDestinationFile.toPath().toAbsolutePath().getParent() != null) {
+            this.downloadDirectory = customDestinationFile.toPath().toAbsolutePath().getParent();
+        } else {
+            this.downloadDirectory = Path.of(P2PServer.DOWNLOADS_DIR_NAME).toAbsolutePath();
+        }
         this.eventLogger = eventLogger;
         this.speedSampleCallback = speedSampleCallback;
         this.historyCallback = historyCallback;
@@ -117,14 +136,19 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
         }
     }
 
+    private String resolveOutputBaseName() {
+        if (customDestinationFile != null) {
+            return PathUtil.sanitizeFileName(customDestinationFile.getName());
+        }
+        return PathUtil.sanitizeFileName(targetFile.fileName());
+    }
+
     public Path getPartFilePath() {
-        String safeFileName = PathUtil.sanitizeFileName(targetFile.fileName());
-        return downloadDirectory.resolve(safeFileName + ".part");
+        return downloadDirectory.resolve(resolveOutputBaseName() + ".part");
     }
 
     public Path getPartMetaFilePath() {
-        String safeFileName = PathUtil.sanitizeFileName(targetFile.fileName());
-        return downloadDirectory.resolve(safeFileName + ".part.meta");
+        return downloadDirectory.resolve(resolveOutputBaseName() + ".part.meta");
     }
 
     @Override
@@ -256,7 +280,9 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
                 return DownloadResult.FAILED;
             }
 
-            File finalFile = PathUtil.resolveSafeOutputFile(downloadDirectory, safeFileName);
+            File finalFile = (customDestinationFile != null)
+                    ? customDestinationFile
+                    : PathUtil.resolveSafeOutputFile(downloadDirectory, safeFileName);
             Files.move(partFile.toPath(), finalFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             meta.delete();
 

@@ -1,6 +1,7 @@
 package com.nhannv.p2p.util;
 
 import javax.crypto.Cipher;
+import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
@@ -10,9 +11,15 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -199,6 +206,72 @@ public final class CryptoUtil {
     public static String decryptTextFromBase64(String base64Cipher, String pin) throws GeneralSecurityException {
         byte[] decoded = Base64.getDecoder().decode(base64Cipher);
         byte[] plain = decryptBytes(decoded, pin);
+        return new String(plain, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * [S2 ECDH]: Sinh cặp khóa tạm thời (Ephemeral EC KeyPair P-256) cho mỗi phiên trao đổi tin nhắn Chat.
+     */
+    public static KeyPair generateEcdhKeyPair() throws GeneralSecurityException {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+        kpg.initialize(256, SECURE_RANDOM);
+        return kpg.generateKeyPair();
+    }
+
+    /**
+     * [S2 ECDH]: Thỏa thuận khóa chung (KeyAgreement ECDH) giữa khóa bí mật cục bộ và khóa công khai X.509 của đối tác,
+     * sau đó băm SHA-256 để thu được khóa phiên AES-256-GCM chuẩn 256-bit.
+     */
+    public static SecretKeySpec deriveEcdhAes256Key(PrivateKey myPrivateKey, byte[] peerPublicKeyBytes)
+            throws GeneralSecurityException {
+        KeyFactory kf = KeyFactory.getInstance("EC");
+        PublicKey peerPublicKey = kf.generatePublic(new X509EncodedKeySpec(peerPublicKeyBytes));
+
+        KeyAgreement ka = KeyAgreement.getInstance("ECDH");
+        ka.init(myPrivateKey);
+        ka.doPhase(peerPublicKey, true);
+        byte[] sharedSecret = ka.generateSecret();
+
+        MessageDigest sha256 = HashUtil.newSha256Digest();
+        sha256.update("VKU-P2P-ECDH-AES256-GCM".getBytes(StandardCharsets.UTF_8));
+        byte[] keyBytes = sha256.digest(sharedSecret);
+        return new SecretKeySpec(keyBytes, "AES");
+    }
+
+    /**
+     * Mã hóa văn bản UTF-8 bằng khóa phiên AES-256-GCM đã thỏa thuận qua ECDH.
+     */
+    public static String encryptTextWithKey(String plainText, SecretKeySpec keySpec) throws GeneralSecurityException {
+        byte[] plainBytes = (plainText == null ? "" : plainText).getBytes(StandardCharsets.UTF_8);
+        byte[] iv = new byte[GCM_IV_LENGTH_BYTES];
+        SECURE_RANDOM.nextBytes(iv);
+
+        Cipher cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION);
+        cipher.init(Cipher.ENCRYPT_MODE, keySpec, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
+        byte[] cipherBytes = cipher.doFinal(plainBytes);
+
+        byte[] output = new byte[iv.length + cipherBytes.length];
+        System.arraycopy(iv, 0, output, 0, iv.length);
+        System.arraycopy(cipherBytes, 0, output, iv.length, cipherBytes.length);
+        return Base64.getEncoder().encodeToString(output);
+    }
+
+    /**
+     * Giải mã chuỗi Base64 bằng khóa phiên AES-256-GCM đã thỏa thuận qua ECDH.
+     */
+    public static String decryptTextWithKey(String base64Cipher, SecretKeySpec keySpec) throws GeneralSecurityException {
+        byte[] ivAndCipherBytes = Base64.getDecoder().decode(base64Cipher);
+        if (ivAndCipherBytes.length <= GCM_IV_LENGTH_BYTES) {
+            throw new GeneralSecurityException("Dữ liệu mã hóa AES-256-GCM không hợp lệ");
+        }
+        byte[] iv = Arrays.copyOfRange(ivAndCipherBytes, 0, GCM_IV_LENGTH_BYTES);
+        Cipher cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION);
+        cipher.init(Cipher.DECRYPT_MODE, keySpec, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
+        byte[] plain = cipher.doFinal(
+                ivAndCipherBytes,
+                GCM_IV_LENGTH_BYTES,
+                ivAndCipherBytes.length - GCM_IV_LENGTH_BYTES
+        );
         return new String(plain, StandardCharsets.UTF_8);
     }
 

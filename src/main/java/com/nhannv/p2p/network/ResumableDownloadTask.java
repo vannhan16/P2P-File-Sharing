@@ -56,6 +56,7 @@ public class ResumableDownloadTask extends Task<DownloadResult> {
     private final int targetPort;
     private final String authPin;
     private final Path downloadDirectory;
+    private final File customDestinationFile;
     private final Consumer<String> eventLogger;
     private final DoubleConsumer speedSampleCallback;
     private final Consumer<TransferHistoryItem> historyCallback;
@@ -67,7 +68,7 @@ public class ResumableDownloadTask extends Task<DownloadResult> {
     private long lastUiUpdateMillis = 0L;
 
     public ResumableDownloadTask(SharedFile targetFile, String targetEndpoint, Consumer<String> eventLogger) {
-        this(targetFile, targetEndpoint, "", eventLogger, null, null, null);
+        this(targetFile, targetEndpoint, "", null, eventLogger, null, null, null);
     }
 
     public ResumableDownloadTask(
@@ -79,12 +80,30 @@ public class ResumableDownloadTask extends Task<DownloadResult> {
             Consumer<TransferHistoryItem> historyCallback,
             DownloadManager.ChunkMatrixCallback chunkMatrixCallback
     ) {
+        this(targetFile, targetEndpoint, authPin, null, eventLogger, speedSampleCallback, historyCallback, chunkMatrixCallback);
+    }
+
+    public ResumableDownloadTask(
+            SharedFile targetFile,
+            String targetEndpoint,
+            String authPin,
+            File customDestinationFile,
+            Consumer<String> eventLogger,
+            DoubleConsumer speedSampleCallback,
+            Consumer<TransferHistoryItem> historyCallback,
+            DownloadManager.ChunkMatrixCallback chunkMatrixCallback
+    ) {
         this.targetFile = Objects.requireNonNull(targetFile, "targetFile");
         Peer.HostPort hp = Peer.parseHostPort(targetEndpoint, P2PServer.DEFAULT_PORT);
         this.targetHost = hp.host();
         this.targetPort = hp.port();
         this.authPin = (authPin == null) ? "" : authPin.trim();
-        this.downloadDirectory = Path.of(P2PServer.DOWNLOADS_DIR_NAME).toAbsolutePath();
+        this.customDestinationFile = customDestinationFile;
+        if (customDestinationFile != null && customDestinationFile.toPath().toAbsolutePath().getParent() != null) {
+            this.downloadDirectory = customDestinationFile.toPath().toAbsolutePath().getParent();
+        } else {
+            this.downloadDirectory = Path.of(P2PServer.DOWNLOADS_DIR_NAME).toAbsolutePath();
+        }
         this.eventLogger = eventLogger;
         this.speedSampleCallback = speedSampleCallback;
         this.historyCallback = historyCallback;
@@ -105,14 +124,19 @@ public class ResumableDownloadTask extends Task<DownloadResult> {
         cancel(true);
     }
 
+    private String resolveOutputBaseName() {
+        if (customDestinationFile != null) {
+            return PathUtil.sanitizeFileName(customDestinationFile.getName());
+        }
+        return PathUtil.sanitizeFileName(targetFile.fileName());
+    }
+
     public Path getPartFilePath() {
-        String safeFileName = PathUtil.sanitizeFileName(targetFile.fileName());
-        return downloadDirectory.resolve(safeFileName + ".part");
+        return downloadDirectory.resolve(resolveOutputBaseName() + ".part");
     }
 
     public Path getPartMetaFilePath() {
-        String safeFileName = PathUtil.sanitizeFileName(targetFile.fileName());
-        return downloadDirectory.resolve(safeFileName + ".part.meta");
+        return downloadDirectory.resolve(resolveOutputBaseName() + ".part.meta");
     }
 
     @Override
@@ -310,7 +334,9 @@ public class ResumableDownloadTask extends Task<DownloadResult> {
                 return DownloadResult.FAILED;
             }
 
-            File finalFile = PathUtil.resolveSafeOutputFile(downloadDirectory, safeFileName);
+            File finalFile = (customDestinationFile != null)
+                    ? customDestinationFile
+                    : PathUtil.resolveSafeOutputFile(downloadDirectory, safeFileName);
             Files.move(partFile.toPath(), finalFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             meta.delete(); // Tải xong thành công -> xóa file sidecar .part.meta
 

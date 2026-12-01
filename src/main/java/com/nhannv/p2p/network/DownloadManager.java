@@ -6,6 +6,7 @@ import com.nhannv.p2p.util.AppThreadPool;
 import com.nhannv.p2p.util.PathUtil;
 import javafx.concurrent.Task;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +46,7 @@ public class DownloadManager {
 
     private SharedFile lastRequestedFile;
     private List<String> lastTargetEndpoints;
+    private File lastCustomDestinationFile;
 
     private ResumableDownloadTask activeResumableTask;
     private SwarmDownloadTask activeSwarmTask;
@@ -75,6 +77,13 @@ public class DownloadManager {
      * [B4 Fix]: Khởi động phiên tải mới. Kiểm tra chặn tải chồng nếu đang có tác vụ chạy.
      */
     public synchronized Task<DownloadResult> startDownload(SharedFile sharedFile) {
+        return startDownload(sharedFile, null);
+    }
+
+    /**
+     * Khởi động phiên tải mới với vị trí lưu tệp tùy chọn do người dùng chỉ định.
+     */
+    public synchronized Task<DownloadResult> startDownload(SharedFile sharedFile, File customDestinationFile) {
         Objects.requireNonNull(sharedFile, "sharedFile");
 
         if (isDownloading()) {
@@ -90,6 +99,7 @@ public class DownloadManager {
 
         this.lastRequestedFile = sharedFile;
         this.lastTargetEndpoints = sharedFile.resolvedTargetIps();
+        this.lastCustomDestinationFile = customDestinationFile;
 
         return launchTaskInternal();
     }
@@ -176,6 +186,7 @@ public class DownloadManager {
                     lastRequestedFile,
                     lastTargetEndpoints,
                     currentPin,
+                    lastCustomDestinationFile,
                     eventLogger,
                     speedSampleCallback,
                     historyCallback,
@@ -190,6 +201,7 @@ public class DownloadManager {
                     lastRequestedFile,
                     targetEndpoint,
                     currentPin,
+                    lastCustomDestinationFile,
                     eventLogger,
                     speedSampleCallback,
                     historyCallback,

@@ -9,37 +9,28 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- PAGE 1: KHO TỆP CHIA SẺ (Minimalist, Zero Captions, Distinct Adjacent Button Colors) -->
+<!-- PAGE 1: KHO TỆP CHIA SẺ (Per-Row Download Action, Merged Send File/Folder Button, Balanced Column Widths) -->
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="filesPageRoot"
       styleClass="page-container"
       spacing="12">
 
-    <!-- Page Header: Concise Title + Distinct Colored Primary Actions -->
+    <!-- Page Header: Concise Title + Merged Send Button + Progress Link -->
     <HBox styleClass="page-header-card" alignment="CENTER_LEFT" spacing="10">
         <Label text="KHO TỆP CHIA SẺ" styleClass="page-title"/>
         <Region HBox.hgrow="ALWAYS"/>
 
-        <Button fx:id="downloadSelectedButton"
-                text="Tải xuống"
-                onAction="#handleDownloadSelectedFile"
-                defaultButton="true"
-                styleClass="btn-primary"/>
         <Button fx:id="chooseFileButton"
-                text="Gửi tệp"
-                onAction="#handleChooseFile"
+                text="Gửi Tệp / Thư mục"
+                onAction="#handleSendFileOrFolder"
                 styleClass="btn-success"/>
-        <Button fx:id="pushFolderButton"
-                text="Gửi thư mục"
-                onAction="#handlePushDirectory"
-                styleClass="btn-warning"/>
         <Button fx:id="navToTelemetryFromFilesButton"
                 text="Tiến trình"
                 onAction="#handleShowTelemetryPage"
                 styleClass="btn-purple-soft"/>
     </HBox>
 
-    <!-- Search & Quick Tools Bar (Distinct Soft Colors for Every Adjacent Button) -->
+    <!-- Search & Quick Tools Bar -->
     <HBox alignment="CENTER_LEFT" spacing="8">
         <HBox styleClass="search-input-box" alignment="CENTER_LEFT" spacing="6" HBox.hgrow="ALWAYS">
             <Label fx:id="searchIconHolder"/>
@@ -67,17 +58,18 @@
                 styleClass="btn-blue-soft"/>
     </HBox>
 
-    <!-- Main Shared File TableView (Clean Concise Headers, No Horizontal Scrollbar) -->
+    <!-- Main Shared File TableView (Column Order & Balanced Widths matching screenshot + Per-Row Download Button) -->
     <TableView fx:id="sharedFileTable" styleClass="crafted-table" VBox.vgrow="ALWAYS">
         <columnResizePolicy>
             <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
         </columnResizePolicy>
         <columns>
-            <TableColumn fx:id="fileNameColumn" text="Tên tệp" prefWidth="250"/>
-            <TableColumn fx:id="fileSizeColumn" text="Dung lượng" prefWidth="95"/>
-            <TableColumn fx:id="fileSourcesColumn" text="Nguồn tải" prefWidth="110"/>
-            <TableColumn fx:id="fileOwnerColumn" text="Thiết bị" prefWidth="175"/>
-            <TableColumn fx:id="fileHashColumn" text="Mã SHA-256" prefWidth="150"/>
+            <TableColumn fx:id="fileSourcesColumn" text="Nguồn tải" minWidth="78" prefWidth="86" maxWidth="105"/>
+            <TableColumn fx:id="fileSizeColumn" text="Dung lượng" minWidth="85" prefWidth="95" maxWidth="115"/>
+            <TableColumn fx:id="fileNameColumn" text="Tên tệp" minWidth="150" prefWidth="250"/>
+            <TableColumn fx:id="fileOwnerColumn" text="Thiết bị" minWidth="135" prefWidth="165" maxWidth="215"/>
+            <TableColumn fx:id="fileHashColumn" text="Mã SHA-256" minWidth="118" prefWidth="130" maxWidth="148"/>
+            <TableColumn fx:id="fileActionColumn" text="Tải xuống" minWidth="108" prefWidth="116" maxWidth="128"/>
         </columns>
     </TableView>
 </VBox>

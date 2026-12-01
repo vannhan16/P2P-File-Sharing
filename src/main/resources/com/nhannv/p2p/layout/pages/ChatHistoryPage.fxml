@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
@@ -10,7 +11,7 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- PAGE 4: CHAT P2P & LỊCH SỬ (Minimalist, Zero Captions, Distinct Button Colors) -->
+<!-- PAGE 4: CHAT P2P & LỊCH SỬ (Minimalist, Direct Peer ComboBox Selector, Distinct Button Colors) -->
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="chatHistoryPageRoot"
       styleClass="page-container"
@@ -21,8 +22,11 @@
         <Label text="CHAT P2P &amp; LỊCH SỬ" styleClass="page-title"/>
         <Region HBox.hgrow="ALWAYS"/>
 
+        <ComboBox fx:id="chatTargetPeerComboBox"
+                  promptText="Chọn Peer nhận tin..."
+                  prefWidth="240"/>
         <Button fx:id="chatSelectPeerLinkButton"
-                text="Chọn Peer"
+                text="Radar"
                 onAction="#handleShowPeersPage"
                 styleClass="btn-amber-soft"/>
         <Button fx:id="exportCsvButton"
@@ -31,9 +35,9 @@
                 styleClass="btn-success"/>
     </HBox>
 
-    <!-- Top Section: Encrypted P2P Chat -->
-    <VBox styleClass="surface-panel" spacing="8" prefHeight="250" minHeight="210">
-        <Label text="TIN NHẮN MÃ HÓA (AES-256-GCM)" styleClass="section-header"/>
+    <!-- Top Section: Encrypted P2P Chat (ECDH P-256 + AES-256-GCM) -->
+    <VBox styleClass="surface-panel" spacing="8" prefHeight="255" minHeight="215">
+        <Label text="TIN NHẮN MÃ HÓA ĐƯỢC MÃ HÓA BẰNG ECDH + AES-256-GCM" styleClass="section-header"/>
 
         <TextArea fx:id="chatHistoryArea"
                   editable="false"
