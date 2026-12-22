@@ -45,6 +45,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -878,9 +879,10 @@ public class MainController implements PeerDiscoveryListener {
      * icon khóa nếu bật PIN, badge độ trễ RTT {@code ms} và địa chỉ IP:Port font Monospace (11px) ở dòng dưới.
      */
     private void setupPeerListCustomCardCells() {
+        peerListView.setFixedCellSize(-1);
         peerListView.setCellFactory(listView -> {
             ListCell<Peer> cell = new ListCell<>() {
-                private final VBox cardRoot = new VBox(3);
+                private final VBox cardRoot = new VBox(4);
                 private final HBox topRow = new HBox(6);
                 private final Circle onlineDot = new Circle(4.0);
                 private final Label hostNameLabel = new Label();
@@ -889,6 +891,11 @@ public class MainController implements PeerDiscoveryListener {
                 private final Label ipEndpointLabel = new Label();
 
                 {
+                    setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                    setPrefHeight(Region.USE_COMPUTED_SIZE);
+                    setMinHeight(Region.USE_PREF_SIZE);
+                    setMaxHeight(Region.USE_PREF_SIZE);
+
                     cardRoot.getStyleClass().add("peer-card-item");
                     topRow.setAlignment(Pos.CENTER_LEFT);
                     onlineDot.getStyleClass().add("peer-online-dot");
@@ -899,6 +906,22 @@ public class MainController implements PeerDiscoveryListener {
 
                     topRow.getChildren().addAll(onlineDot, hostNameLabel, spacer, rttBadgeLabel);
                     cardRoot.getChildren().addAll(topRow, ipEndpointLabel);
+                }
+
+                @Override
+                protected double computePrefHeight(double width) {
+                    if (isEmpty() || getItem() == null || getGraphic() == null) {
+                        return 44.0;
+                    }
+                    double innerWidth = width > 0
+                            ? Math.max(0, width - snappedLeftInset() - snappedRightInset())
+                            : -1;
+                    return snappedTopInset() + cardRoot.prefHeight(innerWidth) + snappedBottomInset();
+                }
+
+                @Override
+                protected double computeMinHeight(double width) {
+                    return computePrefHeight(width);
                 }
 
                 @Override
@@ -929,6 +952,7 @@ public class MainController implements PeerDiscoveryListener {
                         setText(null);
                         setGraphic(cardRoot);
                     }
+                    requestLayout();
                 }
             };
 

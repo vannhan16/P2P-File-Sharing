@@ -164,14 +164,20 @@
     -fx-border-color: #E2E8F0;
 }
 
-.peer-radar-list .list-cell {
+.peer-radar-list .list-cell,
+.peer-radar-list > .virtual-flow > .clipped-container > .sheet > .list-cell {
+    -fx-cell-size: 24px;
     -fx-background-color: transparent;
-    -fx-padding: 3px 2px 3px 2px;
+    -fx-padding: 4px 4px 4px 4px;
     -fx-border-color: transparent;
 }
 
-.peer-radar-list .list-cell:Empty {
+.peer-radar-list > .virtual-flow > .clipped-container > .sheet > .list-cell:filled:hover,
+.peer-radar-list > .virtual-flow > .clipped-container > .sheet > .list-cell:filled:selected,
+.peer-radar-list:focused > .virtual-flow > .clipped-container > .sheet > .list-cell:filled:selected,
+.peer-radar-list .list-cell:empty {
     -fx-background-color: transparent;
+    -fx-border-color: transparent;
 }
 
 .peer-card-item {
@@ -180,7 +186,7 @@
     -fx-border-width: 1px;
     -fx-background-radius: 7px;
     -fx-border-radius: 7px;
-    -fx-padding: 8px 10px 8px 10px;
+    -fx-padding: 9px 12px 9px 12px;
 }
 
 .root.theme-light .peer-card-item {
@@ -722,10 +728,10 @@
 .btn-blue-soft {
     -fx-background-color: rgba(37, 99, 235, 0.12) !important;
     -fx-border-color: rgba(37, 99, 235, 0.35) !important;
-    -fx-text-fill: #2563EB !important;
-}
-.root:not(.theme-light) .btn-blue-soft {
     -fx-text-fill: #60A5FA !important;
+}
+.root.theme-light .btn-blue-soft {
+    -fx-text-fill: #2563EB !important;
 }
 .btn-blue-soft:hover {
     -fx-background-color: rgba(37, 99, 235, 0.22) !important;
@@ -735,10 +741,10 @@
 .btn-emerald-soft {
     -fx-background-color: rgba(5, 150, 105, 0.12) !important;
     -fx-border-color: rgba(5, 150, 105, 0.35) !important;
-    -fx-text-fill: #059669 !important;
-}
-.root:not(.theme-light) .btn-emerald-soft {
     -fx-text-fill: #34D399 !important;
+}
+.root.theme-light .btn-emerald-soft {
+    -fx-text-fill: #059669 !important;
 }
 .btn-emerald-soft:hover {
     -fx-background-color: rgba(5, 150, 105, 0.22) !important;
@@ -748,10 +754,10 @@
 .btn-amber-soft {
     -fx-background-color: rgba(217, 119, 6, 0.12) !important;
     -fx-border-color: rgba(217, 119, 6, 0.38) !important;
-    -fx-text-fill: #D97706 !important;
-}
-.root:not(.theme-light) .btn-amber-soft {
     -fx-text-fill: #FBBF24 !important;
+}
+.root.theme-light .btn-amber-soft {
+    -fx-text-fill: #D97706 !important;
 }
 .btn-amber-soft:hover {
     -fx-background-color: rgba(217, 119, 6, 0.22) !important;
@@ -761,10 +767,10 @@
 .btn-purple-soft {
     -fx-background-color: rgba(124, 58, 237, 0.12) !important;
     -fx-border-color: rgba(124, 58, 237, 0.35) !important;
-    -fx-text-fill: #7C3AED !important;
-}
-.root:not(.theme-light) .btn-purple-soft {
     -fx-text-fill: #A78BFA !important;
+}
+.root.theme-light .btn-purple-soft {
+    -fx-text-fill: #7C3AED !important;
 }
 .btn-purple-soft:hover {
     -fx-background-color: rgba(124, 58, 237, 0.22) !important;
@@ -774,10 +780,10 @@
 .btn-rose-soft {
     -fx-background-color: rgba(225, 29, 72, 0.12) !important;
     -fx-border-color: rgba(225, 29, 72, 0.35) !important;
-    -fx-text-fill: #E11D48 !important;
-}
-.root:not(.theme-light) .btn-rose-soft {
     -fx-text-fill: #FB7185 !important;
+}
+.root.theme-light .btn-rose-soft {
+    -fx-text-fill: #E11D48 !important;
 }
 .btn-rose-soft:hover {
     -fx-background-color: rgba(225, 29, 72, 0.22) !important;
@@ -787,10 +793,10 @@
 .btn-teal-soft {
     -fx-background-color: rgba(13, 148, 136, 0.12) !important;
     -fx-border-color: rgba(13, 148, 136, 0.35) !important;
-    -fx-text-fill: #0D9488 !important;
-}
-.root:not(.theme-light) .btn-teal-soft {
     -fx-text-fill: #2DD4BF !important;
+}
+.root.theme-light .btn-teal-soft {
+    -fx-text-fill: #0D9488 !important;
 }
 .btn-teal-soft:hover {
     -fx-background-color: rgba(13, 148, 136, 0.22) !important;
@@ -817,7 +823,7 @@
     -fx-background-color: rgba(37, 99, 235, 0.12) !important;
     -fx-border-color: rgba(37, 99, 235, 0.35) !important;
     -fx-border-width: 1px;
-    -fx-text-fill: #2563EB !important;
+    -fx-text-fill: #60A5FA !important;
     -fx-font-weight: bold;
     -fx-font-size: 11px;
     -fx-padding: 2px 8px 2px 8px;
@@ -825,8 +831,8 @@
     -fx-border-radius: 5px;
     -fx-cursor: hand;
 }
-.root:not(.theme-light) .btn-compact-blue {
-    -fx-text-fill: #60A5FA !important;
+.root.theme-light .btn-compact-blue {
+    -fx-text-fill: #2563EB !important;
 }
 .btn-compact-blue:hover {
     -fx-background-color: rgba(37, 99, 235, 0.24) !important;
