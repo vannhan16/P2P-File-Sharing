@@ -1196,7 +1196,7 @@ public class MainController implements PeerDiscoveryListener {
             myPinTextField.setText(securePin);
         }
         if (pinEnableCheckBox != null) {
-            pinEnableCheckBox.setSelected(true);
+            pinEnableCheckBox.setSelected(false);
         }
         if (askPushConfirmCheckBox != null) {
             askPushConfirmCheckBox.setSelected(true);
@@ -1210,7 +1210,7 @@ public class MainController implements PeerDiscoveryListener {
             });
             pinStatusPillLabel.setTooltip(new Tooltip("Nhấp để ẩn/hiện mã PIN (Chế độ chống lộ khi chia sẻ màn hình)"));
         }
-        updatePinHeaderPill(true, securePin);
+        updatePinHeaderPill(false, securePin);
     }
 
     private void updatePinHeaderPill(boolean enabled, String pin) {
@@ -2975,6 +2975,8 @@ public class MainController implements PeerDiscoveryListener {
         }
     }
 
+    private Task<?> activeBoundTask;
+
     private void setNodeVisible(Node node, boolean visible) {
         if (node != null) {
             node.setVisible(visible);
@@ -2989,40 +2991,62 @@ public class MainController implements PeerDiscoveryListener {
             setNodeVisible(resumeButton, isDownloadPaused);
             setNodeVisible(cancelButton, isDownloadRunning || isDownloadPaused);
             setNodeVisible(miniOpenTelemetryButton, true);
+        } else {
+            setNodeVisible(pauseButton, false);
+            setNodeVisible(resumeButton, false);
+            setNodeVisible(cancelButton, false);
+            setNodeVisible(miniOpenTelemetryButton, false);
         }
+    }
+
+    private void applyBottomControlsForTask(Task<?> task, Worker.State state) {
+        if (activeBoundTask != task) {
+            return;
+        }
+        boolean isDownloadTask = (task instanceof com.nhannv.p2p.network.ResumableDownloadTask)
+                || (task instanceof com.nhannv.p2p.network.SwarmDownloadTask);
+
+        if (state == Worker.State.READY
+                || state == Worker.State.SCHEDULED
+                || state == Worker.State.RUNNING) {
+            setBottomProcessControlsVisible(true, isDownloadTask, false);
+            return;
+        }
+
+        if (state == Worker.State.SUCCEEDED) {
+            Object result = null;
+            try {
+                result = task.getValue();
+            } catch (Exception ignored) {
+            }
+            if (result == DownloadResult.PAUSED) {
+                setBottomProcessControlsVisible(true, false, true);
+                return;
+            }
+        }
+
+        // Task kết thúc (COMPLETED / FAILED / CANCELLED / non-download done) -> ẩn toàn bộ cụm thanh đáy
+        transferProgressBar.progressProperty().unbind();
+        transferProgressBar.setProgress(0.0);
+        setBottomProcessControlsVisible(false, false, false);
     }
 
     private void bindUiToTask(Task<?> task) {
         if (task == null) {
             return;
         }
+        activeBoundTask = task;
         transferProgressBar.progressProperty().unbind();
         statusLabel.textProperty().unbind();
 
         transferProgressBar.progressProperty().bind(task.progressProperty());
         statusLabel.textProperty().bind(task.messageProperty());
 
-        boolean isDownloadTask = downloadManager.isDownloading();
-        setBottomProcessControlsVisible(true, isDownloadTask, false);
+        applyBottomControlsForTask(task, task.getState());
 
-        task.stateProperty().addListener((obs, oldState, newState) -> {
-            if (newState == Worker.State.RUNNING || newState == Worker.State.SCHEDULED) {
-                setBottomProcessControlsVisible(true, downloadManager.isDownloading(), false);
-            } else if (newState == Worker.State.SUCCEEDED
-                    || newState == Worker.State.CANCELLED
-                    || newState == Worker.State.FAILED) {
-                Object result = null;
-                try {
-                    result = task.getValue();
-                } catch (Exception ignored) {
-                }
-                if (result == DownloadResult.PAUSED) {
-                    setBottomProcessControlsVisible(true, false, true);
-                } else if (!downloadManager.isDownloading()) {
-                    setBottomProcessControlsVisible(false, false, false);
-                }
-            }
-        });
+        task.stateProperty().addListener((obs, oldState, newState) ->
+                runOnFxThread(() -> applyBottomControlsForTask(task, newState))
+        );
     }
 
     private Peer findPeerByEndpoint(String host, int port) {

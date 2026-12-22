@@ -174,8 +174,17 @@ public class DownloadManager {
     }
 
     public synchronized boolean isDownloading() {
-        return (activeResumableTask != null && activeResumableTask.isRunning())
-                || (activeSwarmTask != null && activeSwarmTask.isRunning());
+        return isTaskActive(activeResumableTask) || isTaskActive(activeSwarmTask);
+    }
+
+    private static boolean isTaskActive(Task<?> task) {
+        if (task == null) {
+            return false;
+        }
+        javafx.concurrent.Worker.State state = task.getState();
+        return state == javafx.concurrent.Worker.State.READY
+                || state == javafx.concurrent.Worker.State.SCHEDULED
+                || state == javafx.concurrent.Worker.State.RUNNING;
     }
 
     public synchronized boolean canResume() {

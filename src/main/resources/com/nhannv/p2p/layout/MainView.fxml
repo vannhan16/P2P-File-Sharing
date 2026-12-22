@@ -34,8 +34,8 @@
                    text="Radmin: OFF"
                    styleClass="network-pill, pill-neutral, clickable-pill"/>
             <Label fx:id="pinStatusPillLabel"
-                   text="PIN: ******"
-                   styleClass="network-pill, pill-warning, clickable-pill"/>
+                   text="PIN: OFF"
+                   styleClass="network-pill, pill-neutral, clickable-pill"/>
             <Button fx:id="aiProviderPillButton"
                     text="AI: Local Heuristic"
                     onAction="#handleConfigureAiProvider"

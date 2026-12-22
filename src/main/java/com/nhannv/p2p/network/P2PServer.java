@@ -112,7 +112,7 @@ public class P2PServer implements Runnable, AutoCloseable {
     private BiFunction<String, Long, Boolean> pushApprovalHandler;
     private Consumer<String> statusMessageCallback;
 
-    private volatile boolean securityPinEnabled = true; // [S1 Fix]: Mặc định bật PIN
+    private volatile boolean securityPinEnabled = false; // Mặc định tắt tự động bật PIN khi khởi chạy; người dùng tự bật khi cần
     private volatile String securityPinCode = "";
     private volatile boolean askBeforeAcceptingPush = true; // [S6 Fix]: Mặc định bật hỏi xác nhận
 
