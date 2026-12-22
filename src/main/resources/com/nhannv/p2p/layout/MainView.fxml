@@ -132,6 +132,14 @@
                        HBox.hgrow="ALWAYS"/>
             </HBox>
 
+            <!-- Nút mở thư mục: chỉ hiện sau khi đã nhận/tải xong một tệp -->
+            <Button fx:id="openLastFolderButton"
+                    text="Mở thư mục"
+                    onAction="#handleOpenReceivedFolder"
+                    visible="false"
+                    managed="false"
+                    styleClass="btn-teal-soft"/>
+
             <!-- Active Process Controls Container: Only visible when a task or download is running/paused -->
             <HBox fx:id="bottomProcessControlsBox"
                   alignment="CENTER_RIGHT"

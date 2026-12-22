@@ -32,7 +32,8 @@ public class GeminiAIService implements AIService {
 
     private static final Logger LOG = Logger.getLogger(GeminiAIService.class.getName());
 
-    public static final String DEFAULT_MODEL = "gemini-2.0-flash";
+    /** gemini-2.0-flash đã bị Google tắt; dùng model hiện hành và cho phép đổi trong hộp thoại cấu hình AI. */
+    public static final String DEFAULT_MODEL = "gemini-3.6-flash";
     private static final String BASE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent";
 
     private final HttpClient httpClient;
@@ -175,12 +176,14 @@ public class GeminiAIService implements AIService {
         }
 
         String url = String.format(Locale.ROOT, BASE_ENDPOINT, modelName);
+        // Model thế hệ mới tính cả token "suy nghĩ" vào maxOutputTokens -> chừa dư chỗ để không bị trả về rỗng.
+        int outputBudget = Math.max(maxTokens * 4, 1024);
         String requestJson = "{\"contents\":[{\"parts\":[{\"text\":" + toJsonString(prompt) + "}]}],"
-                + "\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":" + maxTokens + "}}";
+                + "\"generationConfig\":{\"maxOutputTokens\":" + outputBudget + "}}";
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(8))
+                .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json; charset=UTF-8")
                 .header("x-goog-api-key", apiKey) // [S7 Fix]: Dùng header thay cho query parameter ?key=
                 .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
@@ -198,13 +201,13 @@ public class GeminiAIService implements AIService {
             }
 
             if (code < 200 || code >= 300) {
-                recordFailure();
-                throw new IllegalStateException("Gemini API trả về HTTP " + code);
+                String detail = extractErrorMessage(response.body());
+                throw new IllegalStateException("Gemini API trả về HTTP " + code
+                        + (detail.isEmpty() ? "" : ": " + detail));
             }
 
             String extracted = extractFirstTextFieldFromJson(response.body());
             if (extracted.isBlank()) {
-                recordFailure();
                 throw new IllegalStateException("Phản hồi Gemini API rỗng");
             }
 
@@ -214,6 +217,39 @@ public class GeminiAIService implements AIService {
         } catch (Exception e) {
             recordFailure();
             throw e;
+        }
+    }
+
+    /** Lấy nội dung lỗi ({@code error.message}) từ phản hồi JSON của Google để hiển thị cho người dùng. */
+    static String extractErrorMessage(String body) {
+        if (body == null) {
+            return "";
+        }
+        String marker = "\"message\"";
+        int idx = body.indexOf(marker);
+        if (idx < 0) {
+            return "";
+        }
+        int colon = body.indexOf(':', idx + marker.length());
+        int quote = (colon < 0) ? -1 : body.indexOf('"', colon + 1);
+        if (quote < 0) {
+            return "";
+        }
+        String msg = readUnescapedJsonString(body, quote + 1).replaceAll("\\s+", " ").trim();
+        return msg.length() > 240 ? msg.substring(0, 240) + "…" : msg;
+    }
+
+    /** Gọi thử một yêu cầu nhỏ. Trả về chuỗi rỗng nếu thành công, ngược lại là mô tả lỗi. */
+    public String testConnection() {
+        if (httpClient == null || apiKey == null || apiKey.isBlank()) {
+            return "Chưa có API key.";
+        }
+        try {
+            callGeminiGenerateContent("Trả lời đúng một từ: OK", 64);
+            return "";
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            return (msg == null || msg.isBlank()) ? e.getClass().getSimpleName() : msg;
         }
     }
 

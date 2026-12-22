@@ -14,6 +14,56 @@ import static org.junit.jupiter.api.Assertions.*;
 class CryptoUtilTest {
 
     @Test
+    void testEcdhKeyIsBoundToPin() throws Exception {
+        java.security.KeyPair a = CryptoUtil.generateEcdhKeyPair();
+        java.security.KeyPair b = CryptoUtil.generateEcdhKeyPair();
+
+        var keyA = CryptoUtil.deriveEcdhAes256Key(a.getPrivate(), b.getPublic().getEncoded(), "123456");
+        var keyB = CryptoUtil.deriveEcdhAes256Key(b.getPrivate(), a.getPublic().getEncoded(), "123456");
+        assertArrayEquals(keyA.getEncoded(), keyB.getEncoded(), "Cùng PIN -> cùng khóa phiên");
+
+        var keyWrongPin = CryptoUtil.deriveEcdhAes256Key(b.getPrivate(), a.getPublic().getEncoded(), "654321");
+        assertFalse(java.util.Arrays.equals(keyA.getEncoded(), keyWrongPin.getEncoded()), "Khác PIN -> khác khóa (chống MITM)");
+
+        var keyNoPin = CryptoUtil.deriveEcdhAes256Key(b.getPrivate(), a.getPublic().getEncoded());
+        assertFalse(java.util.Arrays.equals(keyA.getEncoded(), keyNoPin.getEncoded()));
+
+        String cipher = CryptoUtil.encryptTextWithKey("bí mật", keyA);
+        assertEquals("bí mật", CryptoUtil.decryptTextWithKey(cipher, keyB));
+        assertThrows(java.security.GeneralSecurityException.class, () -> CryptoUtil.decryptTextWithKey(cipher, keyWrongPin));
+    }
+
+    @Test
+    void testLocalSecretStoreEncryptsForReal(@TempDir Path tempDir) throws Exception {
+        LocalSecretStore store = new LocalSecretStore(tempDir.resolve("keys").resolve("local-secret.key"));
+        String secret = "AIzaSy-fake-gemini-key-0123456789";
+
+        String stored = store.protect(secret);
+        assertTrue(LocalSecretStore.isProtectedFormat(stored));
+        assertFalse(stored.contains(secret));
+        assertNotEquals(java.util.Base64.getEncoder().encodeToString(secret.getBytes(StandardCharsets.UTF_8)), stored);
+        assertEquals(secret, store.reveal(stored));
+
+        // Instance mới đọc lại cùng file khóa vẫn giải mã được
+        assertEquals(secret, new LocalSecretStore(tempDir.resolve("keys").resolve("local-secret.key")).reveal(stored));
+
+        // Hai lần mã hóa cùng bản rõ cho ra bản mã khác nhau (IV ngẫu nhiên)
+        assertNotEquals(stored, store.protect(secret));
+
+        // Khóa khác -> không giải mã được
+        LocalSecretStore other = new LocalSecretStore(tempDir.resolve("other.key"));
+        assertThrows(java.security.GeneralSecurityException.class, () -> other.reveal(stored));
+    }
+
+    @Test
+    void testLocalSecretStoreReadsLegacyBase64(@TempDir Path tempDir) throws Exception {
+        LocalSecretStore store = new LocalSecretStore(tempDir.resolve("k.key"));
+        String legacy = java.util.Base64.getEncoder().encodeToString("old-key".getBytes(StandardCharsets.UTF_8));
+        assertTrue(LocalSecretStore.isLegacyFormat(legacy));
+        assertEquals("old-key", store.reveal(legacy));
+    }
+
+    @Test
     void testGenerateSecurePin6() {
         for (int i = 0; i < 20; i++) {
             String pin = CryptoUtil.generateSecurePin6();

@@ -1,6 +1,7 @@
 package com.nhannv.p2p.ai;
 
 import com.nhannv.p2p.util.CryptoUtil;
+import com.nhannv.p2p.util.LocalSecretStore;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -8,10 +9,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -34,7 +33,7 @@ import java.util.logging.Logger;
  *       chủ động kiểm soát việc gửi nội dung ra Internet.</li>
  *   <li><b>Tránh gọi AI trùng lặp (P2-7):</b> Dùng {@link ConcurrentHashMap} theo {@code sha256Hash} để gom các yêu cầu
  *       phân tích cùng một tệp vào một {@link CompletableFuture} duy nhất.</li>
- *   <li><b>Bảo vệ API Key (S7):</b> Mã hóa Obfuscate khóa API khi lưu vào {@code .p2p-ai-config.properties}.</li>
+ *   <li><b>Bảo vệ API Key (S7):</b> Mã hóa AES-256-GCM khóa API (khóa mã hóa nằm ở thư mục home, ngoài dự án) khi lưu vào {@code .p2p-ai-config.properties}.</li>
  * </ul>
  */
 public final class AIManager implements AutoCloseable {
@@ -49,6 +48,7 @@ public final class AIManager implements AutoCloseable {
     private final HeuristicOfflineAIService heuristicService;
     private final ExecutorService aiWorkerPool;
     private final Path configFilePath;
+    private final LocalSecretStore secretStore = new LocalSecretStore();
 
     /** Công tắc Cho phép gửi nội dung lên Cloud AI (mặc định tắt vì an toàn bảo mật LAN). */
     private volatile boolean allowCloudAi = false;
@@ -108,6 +108,19 @@ public final class AIManager implements AutoCloseable {
      */
     public synchronized void configureGeminiApiKey(String apiKey) {
         geminiService.setApiKey(apiKey);
+        saveConfigToDisk();
+    }
+
+    /**
+     * Cấu hình đầy đủ Gemini trong một lần: khóa API, tên model và công tắc cho phép dùng Cloud AI.
+     * (Trước đây không có chỗ nào trong giao diện bật {@code allowCloudAi} nên nhập key xong vẫn không dùng được.)
+     */
+    public synchronized void configureGemini(String apiKey, String modelName, boolean allowCloud) {
+        geminiService.setApiKey(apiKey);
+        if (modelName != null && !modelName.isBlank()) {
+            geminiService.setModelName(modelName);
+        }
+        this.allowCloudAi = allowCloud;
         saveConfigToDisk();
     }
 
@@ -275,8 +288,11 @@ public final class AIManager implements AutoCloseable {
             String savedEncKey = props.getProperty("gemini.apiKey.enc", "").trim();
             if (!savedEncKey.isEmpty()) {
                 try {
-                    String decryptedKey = new String(Base64.getDecoder().decode(savedEncKey), StandardCharsets.UTF_8);
+                    String decryptedKey = secretStore.reveal(savedEncKey);
                     geminiService.setApiKey(decryptedKey);
+                    if (LocalSecretStore.isLegacyFormat(savedEncKey)) {
+                        saveConfigToDisk(); // Di trú khóa Base64 cũ sang AES-GCM
+                    }
                 } catch (Exception e) {
                     LOG.log(Level.FINE, "Không thể giải mã apiKey từ config", e);
                 }
@@ -284,10 +300,16 @@ public final class AIManager implements AutoCloseable {
                 String plainKey = props.getProperty("gemini.apiKey", "").trim();
                 if (!plainKey.isEmpty()) {
                     geminiService.setApiKey(plainKey);
+                    saveConfigToDisk(); // Di trú khóa dạng thô sang AES-GCM (và xóa bản thô khỏi file)
                 }
             }
 
             this.allowCloudAi = Boolean.parseBoolean(props.getProperty("ai.allowCloud", "false"));
+
+            String savedGeminiModel = props.getProperty("gemini.model", "").trim();
+            if (!savedGeminiModel.isEmpty()) {
+                geminiService.setModelName(savedGeminiModel);
+            }
 
             String savedOllamaModel = props.getProperty("ollama.model", "").trim();
             if (!savedOllamaModel.isEmpty()) {
@@ -302,10 +324,16 @@ public final class AIManager implements AutoCloseable {
         Properties props = new Properties();
         String currentKey = geminiService.getApiKey();
         if (currentKey != null && !currentKey.isEmpty()) {
-            props.setProperty("gemini.apiKey.enc", Base64.getEncoder().encodeToString(currentKey.getBytes(StandardCharsets.UTF_8)));
+            try {
+                props.setProperty("gemini.apiKey.enc", secretStore.protect(currentKey));
+            } catch (Exception e) {
+                // Không thể mã hóa -> KHÔNG ghi khóa dạng thô/Base64 ra đĩa
+                LOG.log(Level.WARNING, "Không thể mã hóa khóa API để lưu cấu hình; bỏ qua việc lưu khóa", e);
+            }
         }
         props.setProperty("ai.allowCloud", Boolean.toString(allowCloudAi));
         props.setProperty("ollama.model", ollamaService.getModelName());
+        props.setProperty("gemini.model", geminiService.getModelName());
 
         try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(configFilePath.toFile()))) {
             props.store(bos, "P2P File Sharing - Local AI Provider Configuration");

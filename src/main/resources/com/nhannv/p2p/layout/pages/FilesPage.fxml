@@ -28,6 +28,10 @@
                 text="Tiến trình"
                 onAction="#handleShowTelemetryPage"
                 styleClass="btn-purple-soft"/>
+        <Button fx:id="openReceivedFolderButton"
+                text="Mở thư mục nhận"
+                onAction="#handleOpenReceivedFolder"
+                styleClass="btn-teal-soft"/>
     </HBox>
 
     <!-- Search & Quick Tools Bar -->

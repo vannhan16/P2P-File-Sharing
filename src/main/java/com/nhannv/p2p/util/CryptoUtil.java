@@ -24,6 +24,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Tiện ích bảo mật mạng P2P:
@@ -32,10 +34,17 @@ import java.util.Locale;
  *       Server gửi Nonce ngẫu nhiên, Client tính HMAC-SHA256 với khóa dẫn xuất từ PIN để chứng minh sở hữu PIN.</li>
  *   <li><b>So sánh thời gian không đổi (Constant-time comparison):</b> Chống tấn công kênh bên (Timing Attacks)
  *       bằng {@link MessageDigest#isEqual(byte[], byte[])}.</li>
- *   <li><b>Mã hóa đối xứng AES-256-GCM:</b> Mã hóa nội dung tin nhắn chat và luồng dữ liệu bảo vệ tính
- *       bảo mật (Confidentiality) và tính toàn vẹn (Integrity with 128-bit Authentication Tag).</li>
+ *   <li><b>Mã hóa đối xứng AES-256-GCM:</b> Chỉ dùng để mã hóa <b>tin nhắn chat</b> (khóa phiên ECDH có gắn PIN)
+ *       và các bí mật lưu cục bộ (xem {@link LocalSecretStore}). Bảo vệ tính bảo mật và toàn vẹn
+ *       (128-bit Authentication Tag). <b>Luồng truyền tệp KHÔNG được mã hóa</b>: tệp đi qua TCP thuần và
+ *       chỉ được kiểm tra toàn vẹn bằng SHA-256.</li>
  *   <li><b>Sinh ngẫu nhiên bảo mật (CSPRNG):</b> Dùng {@link SecureRandom} để sinh Nonce, IV và mã PIN 6 số.</li>
  * </ul>
+ *
+ * <p><b>Giới hạn đã biết của PIN 6 số:</b> giao thức Challenge-Response không phải là PAKE. Kẻ bắt được một cặp
+ * (nonce, HMAC) trên mạng có thể dò PIN ngoại tuyến (offline) với tối đa 10^6 khả năng; cơ chế khóa IP chỉ chặn
+ * được tấn công trực tuyến. Chi phí PBKDF2 ({@value #PBKDF2_ITERATIONS} vòng) chỉ làm chậm việc dò chứ không
+ * ngăn được hoàn toàn. Chỉ nên dùng trong mạng LAN/VPN tin cậy.</p>
  */
 public final class CryptoUtil {
 
@@ -46,12 +55,17 @@ public final class CryptoUtil {
     private static final byte[] HMAC_SALT = "VKU-P2P-HMAC-CHALLENGE-SALT-2026".getBytes(StandardCharsets.UTF_8);
 
     private static final int KEY_LENGTH_BITS = 256;
-    private static final int PBKDF2_ITERATIONS = 10_000;
+    private static final int PBKDF2_ITERATIONS = 120_000;
+    private static final int MAX_KEY_CACHE_ENTRIES = 8;
     private static final int GCM_IV_LENGTH_BYTES = 12;
     private static final int GCM_TAG_LENGTH_BITS = 128;
     private static final int NONCE_LENGTH_BYTES = 16;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    // PBKDF2 120k vòng khá tốn CPU; cache khóa đã dẫn xuất để không phải tính lại ở mỗi yêu cầu (vd. mỗi block Swarm).
+    private static final Map<String, byte[]> HMAC_KEY_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, SecretKeySpec> AES_KEY_CACHE = new ConcurrentHashMap<>();
 
     private CryptoUtil() {
     }
@@ -81,7 +95,12 @@ public final class CryptoUtil {
         if (pinOrPassphrase == null || pinOrPassphrase.trim().isEmpty()) {
             throw new IllegalArgumentException("Mã PIN hoặc mật khẩu không được rỗng để dẫn xuất khóa AES-256!");
         }
-        String effectiveSecret = "VKU-PIN-" + pinOrPassphrase.trim();
+        String cacheKey = pinOrPassphrase.trim();
+        SecretKeySpec cached = AES_KEY_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        String effectiveSecret = "VKU-PIN-" + cacheKey;
         SecretKeyFactory factory = SecretKeyFactory.getInstance(KEY_DERIVATION_ALGO);
         KeySpec spec = new PBEKeySpec(
                 effectiveSecret.toCharArray(),
@@ -90,7 +109,12 @@ public final class CryptoUtil {
                 KEY_LENGTH_BITS
         );
         byte[] keyBytes = factory.generateSecret(spec).getEncoded();
-        return new SecretKeySpec(keyBytes, "AES");
+        SecretKeySpec derived = new SecretKeySpec(keyBytes, "AES");
+        if (AES_KEY_CACHE.size() >= MAX_KEY_CACHE_ENTRIES) {
+            AES_KEY_CACHE.clear();
+        }
+        AES_KEY_CACHE.put(cacheKey, derived);
+        return derived;
     }
 
     /**
@@ -100,7 +124,12 @@ public final class CryptoUtil {
         if (pinOrPassphrase == null || pinOrPassphrase.trim().isEmpty()) {
             throw new IllegalArgumentException("Mã PIN không được rỗng để dẫn xuất khóa xác thực HMAC!");
         }
-        String effectiveSecret = "VKU-AUTH-" + pinOrPassphrase.trim();
+        String cacheKey = pinOrPassphrase.trim();
+        byte[] cached = HMAC_KEY_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached.clone();
+        }
+        String effectiveSecret = "VKU-AUTH-" + cacheKey;
         SecretKeyFactory factory = SecretKeyFactory.getInstance(KEY_DERIVATION_ALGO);
         KeySpec spec = new PBEKeySpec(
                 effectiveSecret.toCharArray(),
@@ -108,7 +137,12 @@ public final class CryptoUtil {
                 PBKDF2_ITERATIONS,
                 KEY_LENGTH_BITS
         );
-        return factory.generateSecret(spec).getEncoded();
+        byte[] derived = factory.generateSecret(spec).getEncoded();
+        if (HMAC_KEY_CACHE.size() >= MAX_KEY_CACHE_ENTRIES) {
+            HMAC_KEY_CACHE.clear();
+        }
+        HMAC_KEY_CACHE.put(cacheKey, derived.clone());
+        return derived;
     }
 
     /**
@@ -224,6 +258,17 @@ public final class CryptoUtil {
      */
     public static SecretKeySpec deriveEcdhAes256Key(PrivateKey myPrivateKey, byte[] peerPublicKeyBytes)
             throws GeneralSecurityException {
+        return deriveEcdhAes256Key(myPrivateKey, peerPublicKeyBytes, null);
+    }
+
+    /**
+     * Như {@link #deriveEcdhAes256Key(PrivateKey, byte[])} nhưng <b>gắn thêm PIN</b> vào khóa phiên:
+     * {@code key = HMAC(deriveHmacKey(pin), label | ecdhSecret)}. Kẻ đứng giữa (MITM) không biết PIN sẽ
+     * thỏa thuận ra khóa khác nên không thể giải mã hay giả mạo tin nhắn (GCM báo lỗi xác thực).
+     * Khi {@code pin} rỗng, hành vi giữ nguyên như ECDH thuần (không chống được MITM chủ động).
+     */
+    public static SecretKeySpec deriveEcdhAes256Key(PrivateKey myPrivateKey, byte[] peerPublicKeyBytes, String pin)
+            throws GeneralSecurityException {
         KeyFactory kf = KeyFactory.getInstance("EC");
         PublicKey peerPublicKey = kf.generatePublic(new X509EncodedKeySpec(peerPublicKeyBytes));
 
@@ -231,6 +276,13 @@ public final class CryptoUtil {
         ka.init(myPrivateKey);
         ka.doPhase(peerPublicKey, true);
         byte[] sharedSecret = ka.generateSecret();
+
+        if (pin != null && !pin.trim().isEmpty()) {
+            Mac mac = Mac.getInstance(HMAC_ALGO);
+            mac.init(new SecretKeySpec(deriveHmacKey(pin), HMAC_ALGO));
+            mac.update("VKU-P2P-ECDH-AES256-GCM-PIN-BOUND|".getBytes(StandardCharsets.UTF_8));
+            return new SecretKeySpec(mac.doFinal(sharedSecret), "AES");
+        }
 
         MessageDigest sha256 = HashUtil.newSha256Digest();
         sha256.update("VKU-P2P-ECDH-AES256-GCM".getBytes(StandardCharsets.UTF_8));

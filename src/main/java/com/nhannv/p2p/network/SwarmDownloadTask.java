@@ -65,6 +65,8 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
     private final SharedFile targetFile;
     private final List<String> peerEndpoints;
     private final String authPin;
+    /** Tra PIN theo endpoint của từng nguồn (mỗi peer có PIN riêng); null -> dùng {@link #authPin} cho mọi nguồn. */
+    private volatile java.util.function.Function<String, String> pinResolver;
     private final Path downloadDirectory;
     private final File customDestinationFile;
     private final Consumer<String> eventLogger;
@@ -116,6 +118,21 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
         this.speedSampleCallback = speedSampleCallback;
         this.historyCallback = historyCallback;
         this.chunkMatrixCallback = chunkMatrixCallback;
+    }
+
+    public void setPinResolver(java.util.function.Function<String, String> resolver) {
+        this.pinResolver = resolver;
+    }
+
+    private String pinFor(String endpoint) {
+        java.util.function.Function<String, String> resolver = this.pinResolver;
+        if (resolver != null) {
+            String pin = resolver.apply(endpoint);
+            if (pin != null && !pin.isBlank()) {
+                return pin.trim();
+            }
+        }
+        return authPin;
     }
 
     public void pauseDownload() {
@@ -245,7 +262,8 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
                 return DownloadResult.CANCELLED;
             }
 
-            if (anyFatalAuthError.get()) {
+            // Chỉ coi là lỗi PIN khi tệp chưa tải đủ: nếu các nguồn khác đã hoàn tất thì không được báo hỏng
+            if (anyFatalAuthError.get() && !meta.isAllCompleted()) {
                 return DownloadResult.AUTH_FAILED;
             }
 
@@ -416,7 +434,7 @@ public class SwarmDownloadTask extends Task<DownloadResult> {
                 dos.writeLong(blockLength);
                 dos.flush();
 
-                if (!P2PServer.performClientAuth(dis, dos, authPin, P2PServer.CMD_DOWNLOAD_CHUNK)) {
+                if (!P2PServer.performClientAuth(dis, dos, pinFor(peerEndpoint), P2PServer.CMD_DOWNLOAD_CHUNK)) {
                     fatalAuthError.set(true);
                     return false;
                 }

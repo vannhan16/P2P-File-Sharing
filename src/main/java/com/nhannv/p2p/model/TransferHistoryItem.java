@@ -76,7 +76,12 @@ public record TransferHistoryItem(
         if (field == null) {
             return "";
         }
-        if (field.contains(",") || field.contains("\"") || field.contains("\n")) {
+        // Chống CSV/Formula Injection: tên tệp do peer từ xa đặt, nếu bắt đầu bằng = + - @ (hoặc TAB/CR)
+        // thì Excel/Sheets sẽ coi là công thức. Thêm dấu nháy đơn phía trước để ép thành văn bản thường.
+        if (!field.isEmpty() && "=+-@\t\r".indexOf(field.charAt(0)) >= 0) {
+            field = "'" + field;
+        }
+        if (field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r")) {
             return "\"" + field.replace("\"", "\"\"") + "\"";
         }
         return field;

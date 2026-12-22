@@ -37,7 +37,7 @@
 
     <!-- Top Section: Encrypted P2P Chat (ECDH P-256 + AES-256-GCM) -->
     <VBox styleClass="surface-panel" spacing="8" prefHeight="255" minHeight="215">
-        <Label text="TIN NHẮN MÃ HÓA ĐƯỢC MÃ HÓA BẰNG ECDH + AES-256-GCM" styleClass="section-header"/>
+        <Label text="TIN NHẮN (MÃ HÓA ECDH + AES-256-GCM)" styleClass="section-header"/>
 
         <TextArea fx:id="chatHistoryArea"
                   editable="false"

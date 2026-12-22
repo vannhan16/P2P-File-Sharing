@@ -837,3 +837,9 @@
 .btn-compact-blue:hover {
     -fx-background-color: rgba(37, 99, 235, 0.24) !important;
 }
+
+/* Huy hiệu chưa đọc trên thanh điều hướng (tin nhắn / tệp mới) */
+.nav-rail-button-unread {
+    -fx-text-fill: #F59E0B;
+    -fx-font-weight: bold;
+}

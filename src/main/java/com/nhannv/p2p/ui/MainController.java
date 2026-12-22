@@ -2,6 +2,7 @@ package com.nhannv.p2p.ui;
 
 import com.nhannv.p2p.MainApplication;
 import com.nhannv.p2p.ai.AIManager;
+import com.nhannv.p2p.ai.GeminiAIService;
 import com.nhannv.p2p.ai.FileContentExtractor;
 import com.nhannv.p2p.ai.HeuristicOfflineAIService;
 import com.nhannv.p2p.ai.NetworkDiagnosticContext;
@@ -14,6 +15,9 @@ import com.nhannv.p2p.network.DownloadResult;
 import com.nhannv.p2p.network.FileSenderTask;
 import com.nhannv.p2p.network.P2PServer;
 import com.nhannv.p2p.network.PeerDiscoveryListener;
+import com.nhannv.p2p.util.HistoryCsvExporter;
+import com.nhannv.p2p.util.PeerPinStore;
+import com.nhannv.p2p.util.SharedFileSearch;
 import com.nhannv.p2p.util.AppThreadPool;
 import com.nhannv.p2p.util.BandwidthLimiter;
 import com.nhannv.p2p.util.CryptoUtil;
@@ -77,6 +81,8 @@ import javafx.util.Duration;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
+import static com.nhannv.p2p.ui.UiFactory.createCraftedPlaceholder;
+import static com.nhannv.p2p.ui.UiFactory.icon;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -97,6 +103,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -480,7 +487,7 @@ public class MainController implements PeerDiscoveryListener {
 
         searchTextField.textProperty().addListener((obs, oldQuery, newQuery) -> {
             String keyword = (newQuery == null) ? "" : newQuery.trim().toLowerCase(Locale.ROOT);
-            filteredFileList.setPredicate(file -> matchesSearchKeyword(file, keyword));
+            filteredFileList.setPredicate(file -> SharedFileSearch.matches(file, keyword));
         });
 
         setupSharedTableDragAndDrop();
@@ -494,6 +501,7 @@ public class MainController implements PeerDiscoveryListener {
         initializeBandwidthLimiterComboBox();
 
         downloadManager.setAuthPinSupplier(this::getPeerAuthPinInput);
+        downloadManager.setAuthPinResolver(this::pinForEndpoint);
         downloadManager.setSpeedSampleCallback(this::recordSpeedSample);
         downloadManager.setHistoryCallback(this::recordTransferHistory);
         downloadManager.setChunkMatrixCallback(this::updateChunkMatrixCell);
@@ -555,6 +563,8 @@ public class MainController implements PeerDiscoveryListener {
         if (contentStackPane == null || targetPage == null) {
             return;
         }
+        this.currentNavButton = activeNavButton;
+        clearNavBadge(activeNavButton);
         for (Node child : contentStackPane.getChildren()) {
             boolean isTarget = (child == targetPage);
             child.setVisible(isTarget);
@@ -682,15 +692,6 @@ public class MainController implements PeerDiscoveryListener {
     // ------------------------------------------------------------------------------------------
     // CẤU HÌNH VECTOR ICONS (IKONLI FEATHER) & CUSTOM CELLS CHUẨN CRAFTED UI
     // ------------------------------------------------------------------------------------------
-
-    private static FontIcon icon(Feather featherIcon, int size, String hexColor) {
-        FontIcon fi = new FontIcon(featherIcon);
-        fi.setIconSize(size);
-        if (hexColor != null && !hexColor.isBlank()) {
-            fi.setIconColor(Color.web(hexColor));
-        }
-        return fi;
-    }
 
     private void configureVectorIcons() {
         if (brandTitleLabel != null) {
@@ -853,24 +854,6 @@ public class MainController implements PeerDiscoveryListener {
             themeToggleButton.setText("Dark Mode");
             themeToggleButton.setGraphic(icon(Feather.MOON, 13, "#2563EB"));
         }
-    }
-
-    private static VBox createCraftedPlaceholder(Feather featherIcon, String title, String subtitle) {
-        VBox box = new VBox(6);
-        box.getStyleClass().add("empty-placeholder-box");
-        box.setAlignment(Pos.CENTER);
-
-        FontIcon iconNode = icon(featherIcon, 28, "#6E7681");
-        Label titleLabel = new Label(title);
-        titleLabel.getStyleClass().add("empty-placeholder-title");
-
-        box.getChildren().addAll(iconNode, titleLabel);
-        if (subtitle != null && !subtitle.isBlank()) {
-            Label subLabel = new Label(subtitle);
-            subLabel.getStyleClass().add("empty-placeholder-subtitle");
-            box.getChildren().add(subLabel);
-        }
-        return box;
     }
 
     /**
@@ -1357,9 +1340,10 @@ public class MainController implements PeerDiscoveryListener {
         }
 
         Peer.InviteToken invite = Peer.parseInviteToken(trimmedInput, P2PServer.DEFAULT_PORT);
-        if (!invite.pin().isEmpty() && peerPinTextField != null) {
-            peerPinTextField.setText(invite.pin());
-            appendNetworkLog("Đã tự động nhận diện mã PIN đối tác (******) từ Mã Mời!");
+        if (!invite.pin().isEmpty()) {
+            // Lưu PIN riêng cho thiết bị này (không ghi đè ô "PIN đối tác" mặc định dùng cho các máy khác)
+            peerPinStore.remember(invite.toHostPort().toEndpointString(), invite.pin());
+            appendNetworkLog("Đã tự động nhận diện và lưu mã PIN (******) của thiết bị này từ Mã Mời!");
         }
 
         Peer.HostPort target = invite.toHostPort();
@@ -1400,7 +1384,7 @@ public class MainController implements PeerDiscoveryListener {
                     );
                 }
 
-                List<SharedFile> files = P2PServer.requestFileListFromPeer(connectedPeer, getPeerAuthPinInput());
+                List<SharedFile> files = P2PServer.requestFileListFromPeer(connectedPeer, pinFor(connectedPeer));
 
                 updateProgress(1.0, 1.0);
                 updateMessage("Trạng thái: Đã kết nối thành công tới " + connectedPeer
@@ -1683,16 +1667,29 @@ public class MainController implements PeerDiscoveryListener {
 
     private void sendEncryptedChatAsync(List<Peer> recipients, String plainMessage) {
         String myName = resolveLocalComputerName();
-        String pin = getPeerAuthPinInput();
         appendChatLog("Bạn -> " + (recipients.size() == 1 ? recipients.get(0).hostName() : ("Tất cả (" + recipients.size() + " Peers)")),
                 plainMessage);
 
         AppThreadPool.execute(() -> {
             for (Peer peer : recipients) {
                 try {
-                    P2PServer.sendChatMessageToPeer(peer, myName, plainMessage, pin);
+                    P2PServer.sendChatMessageToPeer(peer, myName, plainMessage, pinFor(peer));
                 } catch (Exception e) {
                     String err = (e.getMessage() != null) ? e.getMessage() : e.getClass().getSimpleName();
+                    if (isPinProblem(err)) {
+                        // Sai/thiếu PIN: hỏi người dùng nhập PIN của thiết bị này rồi gửi lại 1 lần
+                        Optional<String> newPin = askPinBlocking(peer.hostName(), peer.endpoint(), err);
+                        if (newPin.isPresent()) {
+                            try {
+                                P2PServer.sendChatMessageToPeer(peer, myName, plainMessage, newPin.get());
+                                appendChatLog("Hệ thống", "Đã gửi lại tin nhắn tới " + peer.hostName() + " sau khi nhập PIN.");
+                                continue;
+                            } catch (Exception retryError) {
+                                err = (retryError.getMessage() != null)
+                                        ? retryError.getMessage() : retryError.getClass().getSimpleName();
+                            }
+                        }
+                    }
                     appendNetworkLog("Không gửi được tin nhắn Chat tới " + peer.endpoint() + ": " + err);
                     appendChatLog("Hệ thống", "Không gửi được tới " + peer.hostName() + " (" + peer.endpoint() + "): " + err);
                 }
@@ -1805,7 +1802,7 @@ public class MainController implements PeerDiscoveryListener {
     }
 
     private void pushFileToPeer(File file, Peer targetPeer) {
-        String authPin = getPeerAuthPinInput();
+        String authPin = pinFor(targetPeer);
         appendNetworkLog("Đang Push tệp \"" + file.getName() + "\" tới " + targetPeer.endpoint() + "...");
 
         FileSenderTask senderTask = new FileSenderTask(
@@ -2007,17 +2004,8 @@ public class MainController implements PeerDiscoveryListener {
             return;
         }
 
-        try (FileOutputStream fos = new FileOutputStream(targetFile);
-             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fos, StandardCharsets.UTF_8))) {
-            fos.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
-
-            writer.write(TransferHistoryItem.csvHeader());
-            writer.newLine();
-            for (TransferHistoryItem item : historyList) {
-                writer.write(item.toCsvRow());
-                writer.newLine();
-            }
-            writer.flush();
+        try {
+            HistoryCsvExporter.export(targetFile, historyList);
 
             String msg = "Đã xuất báo cáo hiệu năng (" + historyList.size() + " dòng) ra tệp: "
                     + targetFile.getAbsolutePath();
@@ -2089,46 +2077,6 @@ public class MainController implements PeerDiscoveryListener {
         t.start();
     }
 
-    /**
-     * Tìm kiếm ngữ nghĩa đa từ khóa (Multi-Token &amp; Accent-Insensitive Semantic Search — Phase 2):
-     * So khớp đồng thời trên {@code fileName}, {@code aiTags}, {@code aiSummary}, {@code ownerName},
-     * {@code ownerIp} và {@code sha256Hash} (hỗ trợ cả tiếng Việt có dấu và không dấu).
-     */
-    private static boolean matchesSearchKeyword(SharedFile file, String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return true;
-        }
-        String rawCorpus = (file.fileName() + " "
-                + file.aiTags() + " "
-                + file.aiSummary() + " "
-                + file.ownerName() + " "
-                + file.ownerIp() + " "
-                + file.sha256Hash()).toLowerCase(Locale.ROOT);
-
-        String lowerKeyword = keyword.toLowerCase(Locale.ROOT).trim();
-        if (rawCorpus.contains(lowerKeyword)) {
-            return true;
-        }
-
-        String normalizedCorpus = HeuristicOfflineAIService.stripVietnameseAccents(rawCorpus);
-        String normalizedQuery = HeuristicOfflineAIService.stripVietnameseAccents(lowerKeyword);
-        if (normalizedCorpus.contains(normalizedQuery)) {
-            return true;
-        }
-
-        // Tách câu truy vấn tự nhiên thành các token ngữ nghĩa và kiểm tra khớp tất cả các từ khóa chính
-        String[] tokens = normalizedQuery.split("\\s+");
-        if (tokens.length > 1) {
-            for (String token : tokens) {
-                if (token.length() >= 2 && !normalizedCorpus.contains(token)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        return false;
-    }
-
     private void startDiscovery() {
         discoveryService = new DiscoveryService(this);
         try {
@@ -2150,13 +2098,16 @@ public class MainController implements PeerDiscoveryListener {
         p2pServer = new P2PServer(
                 P2PServer.DEFAULT_PORT,
                 sharedFolderManager,
-                receivedFile -> runOnFxThread(() -> addOrUpdateFileEntries(List.of(receivedFile), false)),
+                receivedFile -> runOnFxThread(() -> {
+                    addOrUpdateFileEntries(List.of(receivedFile), false);
+                    onPushedFileReceived(receivedFile);
+                }),
                 this::appendNetworkLog
         );
         p2pServer.setDiscoveryService(discoveryService);
         p2pServer.setSpeedSampleCallback(this::recordSpeedSample);
         p2pServer.setHistoryCallback(this::recordTransferHistory);
-        p2pServer.setChatMessageCallback(this::appendChatLog);
+        p2pServer.setChatMessageCallback(this::onIncomingChatMessage);
         p2pServer.setPushApprovalHandler(this::promptUserForPushApproval);
 
         boolean pinEnabled = pinEnableCheckBox != null && pinEnableCheckBox.isSelected();
@@ -2213,22 +2164,93 @@ public class MainController implements PeerDiscoveryListener {
      */
     @FXML
     private void handleConfigureAiProvider() {
-        String currentKey = AIManager.getInstance().getGeminiService().getApiKey();
-        TextInputDialog dialog = new TextInputDialog(currentKey);
-        dialog.setTitle("Cấu hình Động cơ Trí tuệ Nhân tạo (AI Strategy Config)");
-        dialog.setHeaderText("Đang hoạt động: " + AIManager.getInstance().getActiveProviderBadgeText()
-                + " | Cache SHA-256: " + AIManager.getInstance().getCacheStore().size() + " tệp");
-        dialog.setContentText("Nhập Gemini API Key (để trống nếu muốn dùng Ollama Local / Offline Heuristic):");
+        AIManager ai = AIManager.getInstance();
+        String currentKey = ai.getGeminiService().getApiKey();
+        boolean hasKey = currentKey != null && !currentKey.isBlank();
 
-        Optional<String> result = dialog.showAndWait();
-        if (result.isPresent()) {
-            String newKey = result.get().trim();
-            AIManager.getInstance().configureGeminiApiKey(newKey);
-            refreshAiProviderPill();
-            String activeMode = AIManager.getInstance().getActiveProviderBadgeText();
-            appendNetworkLog("Đã cập nhật chiến lược AI -> " + activeMode);
-            setStatus("Đã chuyển chế độ AI sang: " + activeMode);
+        javafx.scene.control.Dialog<ButtonType> dialog = new javafx.scene.control.Dialog<>();
+        dialog.setTitle("Cấu hình Động cơ Trí tuệ Nhân tạo (AI Strategy Config)");
+        dialog.setHeaderText("Đang hoạt động: " + ai.getActiveProviderBadgeText()
+                + " | Model: " + ai.getGeminiService().getModelName()
+                + " | Cache SHA-256: " + ai.getCacheStore().size() + " tệp");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        javafx.scene.control.PasswordField keyField = new javafx.scene.control.PasswordField();
+        keyField.setPromptText(hasKey ? "Đã lưu key - để trống để giữ nguyên" : "Dán Gemini API Key vào đây");
+        TextField modelField = new TextField(ai.getGeminiService().getModelName());
+        CheckBox allowCloudBox = new CheckBox("Cho phép gửi tên tệp + trích đoạn nội dung (tệp không nhạy cảm) lên Google Gemini");
+        allowCloudBox.setSelected(ai.isAllowCloudAi() || !hasKey);
+        CheckBox clearKeyBox = new CheckBox("Xóa key đã lưu (quay về Ollama / Heuristic ngoại tuyến)");
+        clearKeyBox.setDisable(!hasKey);
+        Label hint = new Label("Lấy key miễn phí tại aistudio.google.com/apikey. Nếu báo lỗi 404 / \"model not found\", "
+                + "hãy đổi tên model sang bản mới (xem ai.google.dev/gemini-api/docs/models).");
+        hint.setWrapText(true);
+        hint.setMaxWidth(520);
+
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.add(new Label("Gemini API Key:"), 0, 0);
+        grid.add(keyField, 1, 0);
+        grid.add(new Label("Tên model:"), 0, 1);
+        grid.add(modelField, 1, 1);
+        grid.add(allowCloudBox, 0, 2, 2, 1);
+        grid.add(clearKeyBox, 0, 3, 2, 1);
+        grid.add(hint, 0, 4, 2, 1);
+        keyField.setPrefWidth(360);
+        modelField.setPrefWidth(360);
+        dialog.getDialogPane().setContent(grid);
+
+        Optional<ButtonType> result = dialog.showAndWait();
+        if (result.isEmpty() || result.get() != ButtonType.OK) {
+            return;
         }
+
+        String typedKey = keyField.getText() == null ? "" : keyField.getText().trim();
+        String newKey = clearKeyBox.isSelected() ? "" : (typedKey.isEmpty() ? (hasKey ? currentKey : "") : typedKey);
+        String modelName = modelField.getText() == null ? "" : modelField.getText().trim();
+        boolean allowCloud = allowCloudBox.isSelected() && !newKey.isEmpty();
+
+        ai.configureGemini(newKey, modelName.isEmpty() ? GeminiAIService.DEFAULT_MODEL : modelName, allowCloud);
+        refreshAiProviderPill();
+        String activeMode = ai.getActiveProviderBadgeText();
+        appendNetworkLog("Đã cập nhật chiến lược AI -> " + activeMode);
+        setStatus("Đã chuyển chế độ AI sang: " + activeMode);
+
+        if (allowCloud) {
+            testGeminiConnectionAsync();
+        } else if (!newKey.isEmpty()) {
+            appendNetworkLog("[GEMINI] Đã lưu key nhưng chưa bật 'Cho phép gửi lên Google Gemini' nên chưa được sử dụng.");
+        }
+    }
+
+    /** Gọi thử Gemini ngay sau khi cấu hình để báo rõ thành công hay lỗi gì (sai key, model bị tắt, hết hạn mức...). */
+    private void testGeminiConnectionAsync() {
+        GeminiAIService gemini = AIManager.getInstance().getGeminiService();
+        String modelName = gemini.getModelName();
+        appendNetworkLog("[GEMINI] Đang kiểm tra kết nối tới model " + modelName + "...");
+        AppThreadPool.execute(() -> {
+            String error = gemini.testConnection();
+            runOnFxThread(() -> {
+                refreshAiProviderPill();
+                if (error.isEmpty()) {
+                    appendNetworkLog("[GEMINI] Kết nối thành công với model " + modelName + ".");
+                    setStatus("Gemini hoạt động bình thường (" + modelName + ").");
+                    return;
+                }
+                appendNetworkLog("[GEMINI] LỖI: " + error);
+                setStatus("Gemini lỗi: " + error);
+                Alert alert = new Alert(Alert.AlertType.ERROR);
+                alert.setTitle("Không dùng được Gemini");
+                alert.setHeaderText("Gọi thử model " + modelName + " thất bại");
+                alert.setContentText(error + "\n\nGợi ý:\n"
+                        + "• HTTP 404: model đã bị Google ngừng - đổi tên model trong hộp thoại cấu hình AI.\n"
+                        + "• HTTP 400/401/403: key sai, bị thu hồi hoặc chưa được cấp quyền Gemini API.\n"
+                        + "• HTTP 429: hết hạn mức miễn phí - chờ hoặc bật thanh toán trong Google AI Studio.\n"
+                        + "• Lỗi kết nối/timeout: kiểm tra Internet hoặc tường lửa.");
+                alert.show();
+            });
+        });
     }
 
     /**
@@ -2269,7 +2291,7 @@ public class MainController implements PeerDiscoveryListener {
                     snippet = P2PServer.requestPreviewSnippetFromPeer(
                             targetEndpoint,
                             selectedFile.fileName(),
-                            getPeerAuthPinInput(),
+                            pinForEndpoint(targetEndpoint),
                             8 * 1024
                     );
                 }
@@ -2649,7 +2671,7 @@ public class MainController implements PeerDiscoveryListener {
                     updateMessage("Trạng thái: Đang gửi LIST_FILES tới " + peer + " ("
                             + queried + "/" + snapshotPeers.size() + ")...");
                     try {
-                        combined.addAll(P2PServer.requestFileListFromPeer(peer, getPeerAuthPinInput()));
+                        combined.addAll(P2PServer.requestFileListFromPeer(peer, pinFor(peer)));
                     } catch (IOException ignored) {
                     }
                 }
@@ -2674,6 +2696,17 @@ public class MainController implements PeerDiscoveryListener {
     }
 
     private File lastSaveDirectory = new File(P2PServer.DOWNLOADS_DIR_NAME);
+
+    // --- PIN theo từng peer, huy hiệu chưa đọc, mở thư mục nhận tệp ---
+    private final PeerPinStore peerPinStore = new PeerPinStore();
+    private Button currentNavButton;
+    private final Map<Button, Integer> navBadgeCounts = new LinkedHashMap<>();
+    private final Map<Button, String> navBaseText = new LinkedHashMap<>();
+    private File revealFile;
+    private File lastDownloadDestination;
+
+    @FXML
+    private Button openLastFolderButton;
 
     @FXML
     private void handleDownloadSelectedFile() {
@@ -2723,6 +2756,8 @@ public class MainController implements PeerDiscoveryListener {
         Task<DownloadResult> downloadTask = downloadManager.startDownload(selectedFile, destinationFile);
         if (downloadTask != null) {
             attachDownloadAuthFailureAlert(downloadTask, selectedFile.ownerDisplay());
+            lastDownloadDestination = destinationFile;
+            trackDownloadCompletion(downloadTask, destinationFile);
             bindUiToTask(downloadTask);
         }
     }
@@ -2758,6 +2793,7 @@ public class MainController implements PeerDiscoveryListener {
         Task<DownloadResult> resumedTask = downloadManager.resumeCurrentDownload();
         if (resumedTask != null) {
             attachDownloadAuthFailureAlert(resumedTask, "Peer");
+            trackDownloadCompletion(resumedTask, lastDownloadDestination);
             bindUiToTask(resumedTask);
         } else {
             setStatus("Không có phiên tải gián đoạn nào (.part) để tiếp tục.");
@@ -2809,24 +2845,34 @@ public class MainController implements PeerDiscoveryListener {
         }
         task.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal == DownloadResult.AUTH_FAILED) {
-                runOnFxThread(() -> showPinAuthFailedAlert(endpointLabel, "Mã PIN xác thực không chính xác hoặc đã bị từ chối/khóa IP."));
+                Platform.runLater(() -> showPinAuthFailedAlert(endpointLabel, "Mã PIN xác thực không chính xác hoặc đã bị từ chối/khóa IP."));
             }
         });
         task.exceptionProperty().addListener((obs, oldEx, newEx) -> {
             if (newEx != null && newEx.getMessage() != null
                     && (newEx.getMessage().contains("AUTH_FAILED") || newEx.getMessage().contains("PIN"))) {
-                runOnFxThread(() -> showPinAuthFailedAlert(endpointLabel, newEx.getMessage()));
+                Platform.runLater(() -> showPinAuthFailedAlert(endpointLabel, newEx.getMessage()));
             }
         });
     }
 
     private void showPinAuthFailedAlert(String endpoint, String detailMessage) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("Xác thực mã PIN thất bại (AUTH_FAILED)");
-        alert.setHeaderText("Peer " + endpoint + " từ chối yêu cầu do sai hoặc thiếu mã PIN bảo vệ!");
-        alert.setContentText(detailMessage
-                + "\n\nHướng dẫn: Hãy hỏi mã PIN 4 chữ số (hoặc Mã Mời #PIN) của đối tác và nhập vào ô 'PIN đối tác' ở cột bên trái.");
-        alert.show();
+        // Hỏi thẳng PIN của thiết bị bị từ chối (ưu tiên nguồn chưa có PIN riêng khi tải đa nguồn)
+        List<String> endpoints = downloadManager.getLastTargetEndpoints();
+        String target = endpoint;
+        if (!endpoints.isEmpty()) {
+            target = endpoints.get(0);
+            for (String candidate : endpoints) {
+                if (peerPinStore.find(candidate).isEmpty()) {
+                    target = candidate;
+                    break;
+                }
+            }
+        }
+        Optional<String> pin = showPinPromptDialog(endpoint, target, detailMessage);
+        if (pin.isPresent()) {
+            setStatus("Đã lưu PIN cho " + target + ". Hãy bấm 'Tiếp tục' hoặc tải lại tệp để thử lại.");
+        }
     }
 
     private void scanLocalSharedFolderAsync() {
@@ -2849,14 +2895,18 @@ public class MainController implements PeerDiscoveryListener {
         if (peersToQuery == null || peersToQuery.isEmpty()) {
             return;
         }
+        List<Peer> pinFailedPeers = new CopyOnWriteArrayList<>();
         Task<List<SharedFile>> listTask = new Task<>() {
             @Override
             protected List<SharedFile> call() {
                 List<SharedFile> fetched = new ArrayList<>();
                 for (Peer peer : peersToQuery) {
                     try {
-                        fetched.addAll(P2PServer.requestFileListFromPeer(peer, getPeerAuthPinInput()));
-                    } catch (IOException ignored) {
+                        fetched.addAll(P2PServer.requestFileListFromPeer(peer, pinFor(peer)));
+                    } catch (IOException ex) {
+                        if (isPinProblem(ex.getMessage())) {
+                            pinFailedPeers.add(peer);
+                        }
                     }
                 }
                 return fetched;
@@ -2864,6 +2914,7 @@ public class MainController implements PeerDiscoveryListener {
         };
 
         listTask.setOnSucceeded(e -> {
+            promptPinForFailedPeers(pinFailedPeers);
             List<SharedFile> remoteFiles = listTask.getValue();
             if (remoteFiles != null && !remoteFiles.isEmpty()) {
                 for (Peer p : peersToQuery) {
@@ -2990,6 +3041,168 @@ public class MainController implements PeerDiscoveryListener {
             }
         }
         return -1;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // PIN THEO TỪNG PEER, HUY HIỆU CHƯA ĐỌC & MỞ THƯ MỤC NHẬN TỆP
+    // ------------------------------------------------------------------------------------------
+
+    private String pinFor(Peer peer) {
+        return (peer == null) ? getPeerAuthPinInput() : pinForEndpoint(peer.endpoint());
+    }
+
+    /** PIN riêng của thiết bị nếu đã lưu, ngược lại dùng ô "PIN đối tác" mặc định. */
+    private String pinForEndpoint(String endpoint) {
+        return peerPinStore.resolve(endpoint, getPeerAuthPinInput());
+    }
+
+    private static boolean isPinProblem(String message) {
+        if (message == null) {
+            return false;
+        }
+        boolean mentionsPin = message.contains("PIN") || message.contains("AUTH_FAILED");
+        boolean locked = message.contains("khóa");
+        return mentionsPin && !locked; // IP đang bị khóa thì nhập lại PIN cũng vô ích
+    }
+
+    /** Hiện hộp thoại nhập PIN; nếu người dùng nhập thì lưu riêng cho thiết bị đó. Gọi trên luồng FX. */
+    private Optional<String> showPinPromptDialog(String label, String endpoint, String reason) {
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.setTitle("Cần mã PIN của thiết bị");
+        dialog.setHeaderText("Thiết bị " + label + " (" + endpoint + ") yêu cầu mã PIN");
+        dialog.setContentText((reason == null || reason.isBlank() ? "" : reason + "\n\n")
+                + "Nhập mã PIN (6 số) đang hiển thị trên máy đối tác:");
+        Optional<String> result = dialog.showAndWait().map(String::trim).filter(s -> !s.isEmpty());
+        result.ifPresent(pin -> {
+            peerPinStore.remember(endpoint, pin);
+            appendNetworkLog("Đã lưu mã PIN (******) cho thiết bị " + endpoint + ".");
+        });
+        return result;
+    }
+
+    /** Dùng từ luồng nền: chờ người dùng nhập PIN (tối đa 2 phút). */
+    private Optional<String> askPinBlocking(String label, String endpoint, String reason) {
+        CompletableFuture<Optional<String>> future = new CompletableFuture<>();
+        runOnFxThread(() -> future.complete(showPinPromptDialog(label, endpoint, reason)));
+        try {
+            return future.get(120, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    private void promptPinForFailedPeers(List<Peer> failedPeers) {
+        for (Peer peer : failedPeers) {
+            Platform.runLater(() -> {
+                Optional<String> pin = showPinPromptDialog(peer.hostName(), peer.endpoint(),
+                        "Thiết bị từ chối danh sách tệp do thiếu hoặc sai PIN.");
+                pin.ifPresent(p -> fetchFilesFromPeersAsync(List.of(peer)));
+            });
+        }
+    }
+
+    private void bumpNavBadge(Button navButton) {
+        if (navButton == null || navButton == currentNavButton) {
+            return;
+        }
+        navBaseText.putIfAbsent(navButton, navButton.getText());
+        int count = navBadgeCounts.merge(navButton, 1, Integer::sum);
+        navButton.setText(navBaseText.get(navButton) + "  (" + count + ")");
+        if (!navButton.getStyleClass().contains("nav-rail-button-unread")) {
+            navButton.getStyleClass().add("nav-rail-button-unread");
+        }
+    }
+
+    private void clearNavBadge(Button navButton) {
+        if (navButton == null) {
+            return;
+        }
+        navBadgeCounts.remove(navButton);
+        String base = navBaseText.get(navButton);
+        if (base != null) {
+            navButton.setText(base);
+        }
+        navButton.getStyleClass().remove("nav-rail-button-unread");
+    }
+
+    private void onIncomingChatMessage(String sender, String message) {
+        appendChatLog(sender, message);
+        runOnFxThread(() -> {
+            bumpNavBadge(navChatHistoryButton);
+            if (currentNavButton != navChatHistoryButton && !downloadManager.isDownloading()) {
+                setStatus("Tin nhắn mới từ " + sender);
+            }
+        });
+    }
+
+    private void onPushedFileReceived(SharedFile receivedFile) {
+        revealFile = new File(P2PServer.DOWNLOADS_DIR_NAME, receivedFile.fileName()).getAbsoluteFile();
+        showOpenFolderButton();
+        bumpNavBadge(navFilesButton);
+        if (!downloadManager.isDownloading()) {
+            setStatus("Đã nhận tệp \"" + receivedFile.fileName() + "\" từ " + receivedFile.ownerName()
+                    + " - bấm 'Mở thư mục' để xem.");
+        }
+    }
+
+    private void trackDownloadCompletion(Task<DownloadResult> task, File destination) {
+        if (task == null) {
+            return;
+        }
+        task.valueProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal == DownloadResult.COMPLETED && destination != null) {
+                runOnFxThread(() -> {
+                    revealFile = destination.getAbsoluteFile();
+                    showOpenFolderButton();
+                });
+            }
+        });
+    }
+
+    private void showOpenFolderButton() {
+        if (openLastFolderButton == null) {
+            return;
+        }
+        openLastFolderButton.setVisible(true);
+        openLastFolderButton.setManaged(true);
+        if (revealFile != null) {
+            openLastFolderButton.setTooltip(new Tooltip("Mở vị trí: " + revealFile.getAbsolutePath()));
+        }
+    }
+
+    /** Mở thư mục chứa tệp nhận gần nhất (hoặc thư mục Downloads/ nếu chưa nhận tệp nào). */
+    @FXML
+    private void handleOpenReceivedFolder() {
+        File target = (revealFile != null) ? revealFile : new File(P2PServer.DOWNLOADS_DIR_NAME).getAbsoluteFile();
+        revealInFileManager(target);
+    }
+
+    private void revealInFileManager(File target) {
+        AppThreadPool.execute(() -> {
+            try {
+                File dir = target.isDirectory() ? target : target.getParentFile();
+                if (dir == null) {
+                    dir = new File(".").getAbsoluteFile();
+                }
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+                if (os.contains("win")) {
+                    if (target.isFile()) {
+                        new ProcessBuilder("explorer.exe", "/select," + target.getAbsolutePath()).start();
+                    } else {
+                        new ProcessBuilder("explorer.exe", dir.getAbsolutePath()).start();
+                    }
+                } else if (os.contains("mac")) {
+                    new ProcessBuilder("open", dir.getAbsolutePath()).start();
+                } else {
+                    new ProcessBuilder("xdg-open", dir.getAbsolutePath()).start();
+                }
+            } catch (IOException e) {
+                runOnFxThread(() -> setStatus("Không mở được thư mục: " + e.getMessage()));
+            }
+        });
     }
 
     private void setStatus(String message) {

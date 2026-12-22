@@ -78,6 +78,8 @@ public final class DiscoveryService implements AutoCloseable {
     private static final long PEER_TIMEOUT_MS = 15_000;
     private static final long PRUNE_INTERVAL_MS = 3_000;
     private static final int MAX_PACKET_SIZE = 512;
+    /** Giới hạn số peer lưu trong bảng để chống flood gói UDP giả mạo nhiều IP làm tràn bộ nhớ/UI. */
+    private static final int MAX_KNOWN_PEERS = 512;
     private static final long THREAD_JOIN_TIMEOUT_MS = 1_000;
 
     private static final int ACTIVE_SCAN_THREADS = 50;
@@ -294,8 +296,12 @@ public final class DiscoveryService implements AutoCloseable {
                 if (replyHost != null && !replyHost.isBlank()) {
                     remoteHostName = replyHost.trim();
                 }
-                if (dis.available() > 0) {
+                // Server luôn ghi cờ PIN ngay sau tên máy. Không dùng available() vì gói có thể đến chậm
+                // (race condition làm đọc nhầm thành "không có PIN"); server phiên bản cũ thì đóng luồng -> EOF.
+                try {
                     pinProtected = dis.readBoolean();
+                } catch (java.io.EOFException | java.net.SocketTimeoutException legacyServer) {
+                    pinProtected = false;
                 }
             } catch (IOException ignored) {
                 remoteHostName = "Peer-" + cleanHost;
@@ -396,12 +402,27 @@ public final class DiscoveryService implements AutoCloseable {
         return new ArrayList<>(discoveredInScan);
     }
 
+    private boolean peerTableFull(String key) {
+        return !knownPeers.containsKey(key) && knownPeers.size() >= MAX_KNOWN_PEERS;
+    }
+
+    private static String sanitizeHostName(String raw) {
+        String cleaned = raw.replaceAll("\\p{Cntrl}|\\|", " ").trim();
+        if (cleaned.isEmpty()) {
+            return "Peer";
+        }
+        return cleaned.length() > 64 ? cleaned.substring(0, 64) : cleaned;
+    }
+
     /** Cho phép {@link P2PServer} báo ngược khi nhận được lệnh PING qua TCP từ một máy khác. */
     public void registerPeerFromPing(String ipAddress, String hostName) {
         if (ipAddress == null || ipAddress.isBlank()) {
             return;
         }
-        String safeHost = (hostName == null || hostName.isBlank()) ? ipAddress : hostName.trim();
+        String safeHost = (hostName == null || hostName.isBlank()) ? ipAddress : sanitizeHostName(hostName);
+        if (peerTableFull(ipAddress)) {
+            return;
+        }
         Peer fresh = new Peer(ipAddress, safeHost, System.currentTimeMillis());
         Peer previous = knownPeers.put(ipAddress, fresh);
         if (previous == null || !previous.hostName().equals(safeHost)) {
@@ -519,6 +540,9 @@ public final class DiscoveryService implements AutoCloseable {
         long now = System.currentTimeMillis();
 
         if (TYPE_HELLO.equals(type) || TYPE_PING.equals(type)) {
+            if (peerTableFull(ip)) {
+                return;
+            }
             Peer fresh = new Peer(ip, hostName, now);
             Peer previous = knownPeers.put(ip, fresh);
             if (previous == null || !previous.hostName().equals(hostName)) {

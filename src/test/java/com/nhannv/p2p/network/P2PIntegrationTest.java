@@ -283,7 +283,7 @@ class P2PIntegrationTest {
 
             CompletableFuture<Void> clientFuture = CompletableFuture.runAsync(() -> {
                 try {
-                    P2PServer.sendChatPayloadOverStream(pipe.clientDis, pipe.clientDos, "Laptop-A", expectedMessage);
+                    P2PServer.sendChatPayloadOverStream(pipe.clientDis, pipe.clientDos, "Laptop-A", expectedMessage, TEST_PIN);
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -295,5 +295,63 @@ class P2PIntegrationTest {
             assertEquals("Laptop-A (" + TEST_IP + ")", receivedSender.get(2, TimeUnit.SECONDS));
             assertEquals(expectedMessage, receivedMessage.get(2, TimeUnit.SECONDS));
         }
+    }
+
+    @Test
+    void testChatRejectedWithWrongPin() throws Exception {
+        CompletableFuture<String> receivedMessage = new CompletableFuture<>();
+        p2pServer.setChatMessageCallback((sender, msg) -> receivedMessage.complete(msg));
+
+        try (PipeChannel pipe = new PipeChannel()) {
+            CompletableFuture<Void> serverFuture = CompletableFuture.runAsync(() -> {
+                try {
+                    p2pServer.handleChatMessageCommand(pipe.serverDis, pipe.serverDos, TEST_IP);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+
+            Exception clientError = assertThrows(Exception.class, () ->
+                    P2PServer.sendChatPayloadOverStream(pipe.clientDis, pipe.clientDos, "Intruder", "hi", "000000"));
+            assertTrue(clientError.getMessage().contains("PIN"), clientError.getMessage());
+
+            serverFuture.get(3, TimeUnit.SECONDS);
+            assertFalse(receivedMessage.isDone(), "Tin nhắn từ client sai PIN không được chuyển tới UI");
+        }
+    }
+
+    @Test
+    void testChatWorksWhenServerPinDisabled() throws Exception {
+        p2pServer.updateSecurityPinConfig(false, "");
+        CompletableFuture<String> receivedMessage = new CompletableFuture<>();
+        p2pServer.setChatMessageCallback((sender, msg) -> receivedMessage.complete(msg));
+
+        try (PipeChannel pipe = new PipeChannel()) {
+            CompletableFuture<Void> serverFuture = CompletableFuture.runAsync(() -> {
+                try {
+                    p2pServer.handleChatMessageCommand(pipe.serverDis, pipe.serverDos, TEST_IP);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            // Client có lưu PIN của peer khác nhưng server đích không bật PIN -> vẫn phải chat được
+            CompletableFuture<Void> clientFuture = CompletableFuture.runAsync(() -> {
+                try {
+                    P2PServer.sendChatPayloadOverStream(pipe.clientDis, pipe.clientDos, "Laptop-B", "xin chao", "123456");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            serverFuture.get(3, TimeUnit.SECONDS);
+            clientFuture.get(3, TimeUnit.SECONDS);
+            assertEquals("xin chao", receivedMessage.get(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void testSanitizeDisplayName() {
+        assertEquals("Peer", P2PServer.sanitizeDisplayName("  \n\t "));
+        assertEquals("a b", P2PServer.sanitizeDisplayName("a\nb"));
+        assertEquals(64, P2PServer.sanitizeDisplayName("x".repeat(500)).length());
     }
 }

@@ -41,6 +41,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -121,8 +122,8 @@ public class P2PServer implements Runnable, AutoCloseable {
 
     // Rate limiting & Brute force lock
     private static class AttemptInfo {
-        int failedCount = 0;
-        long lockedUntil = 0L;
+        final AtomicInteger failedCount = new AtomicInteger(0);
+        volatile long lockedUntil = 0L;
     }
     private final Map<String, AttemptInfo> ipAttempts = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> activeConnectionsPerIp = new ConcurrentHashMap<>();
@@ -254,13 +255,23 @@ public class P2PServer implements Runnable, AutoCloseable {
                         continue;
                     }
 
-                    clientWorkerPool.submit(() -> {
+                    try {
+                        clientWorkerPool.execute(() -> {
+                            try {
+                                handleClientConnection(clientSocket);
+                            } finally {
+                                activeConns.decrementAndGet();
+                            }
+                        });
+                    } catch (RejectedExecutionException overloaded) {
+                        // Hàng đợi đầy: từ chối kết nối này nhưng KHÔNG làm sập vòng accept của server
+                        activeConns.decrementAndGet();
+                        logServerEvent("CẢNH BÁO: Server quá tải, từ chối kết nối từ " + clientIp);
                         try {
-                            handleClientConnection(clientSocket);
-                        } finally {
-                            activeConns.decrementAndGet();
+                            clientSocket.close();
+                        } catch (IOException ignored) {
                         }
-                    });
+                    }
                 } catch (SocketException e) {
                     if (!running.get() || ss.isClosed()) {
                         break;
@@ -515,9 +526,26 @@ public class P2PServer implements Runnable, AutoCloseable {
         receivePushedStream(rawFileName, totalBytes, expectedSha256, dis, dos, senderIp);
     }
 
+    /** Loại ký tự điều khiển và giới hạn độ dài tên hiển thị do peer tự khai (chống tiêm log/UI). */
+    static String sanitizeDisplayName(String raw) {
+        String cleaned = (raw == null ? "" : raw).replaceAll("\\p{Cntrl}", " ").trim();
+        if (cleaned.isEmpty()) {
+            return "Peer";
+        }
+        return cleaned.length() > 64 ? cleaned.substring(0, 64) : cleaned;
+    }
+
     void handleChatMessageCommand(DataInputStream dis, DataOutputStream dos, String senderIp)
             throws IOException {
-        String senderName = dis.readUTF();
+        String senderName = sanitizeDisplayName(dis.readUTF());
+
+        // Chat cũng phải qua xác thực PIN như các lệnh khác (trước đây chat bỏ qua PIN)
+        final String pinSnapshot = securityPinEnabled ? securityPinCode : "";
+        if (!authenticateClient(dis, dos, senderIp, CMD_CHAT_MESSAGE)) {
+            return;
+        }
+        final String bindPin = pinSnapshot.isEmpty() ? null : pinSnapshot;
+
         if (discoveryService != null) {
             discoveryService.registerPeerFromPing(senderIp, senderName);
         }
@@ -538,7 +566,7 @@ public class P2PServer implements Runnable, AutoCloseable {
             byte[] clientPub = new byte[clientPubLen];
             dis.readFully(clientPub);
 
-            SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(serverKp.getPrivate(), clientPub);
+            SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(serverKp.getPrivate(), clientPub, bindPin);
             String encryptedBase64 = dis.readUTF();
             decryptedText = CryptoUtil.decryptTextWithKey(encryptedBase64, sessionKey);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
@@ -575,7 +603,9 @@ public class P2PServer implements Runnable, AutoCloseable {
         }
 
         String safeFileName = PathUtil.sanitizeFileName(rawFileName);
-        Path partPath = downloadDirectory.resolve(safeFileName + ".part");
+        // Tên .part duy nhất cho mỗi phiên Push, tránh hai người gửi cùng tên tệp ghi đè lên nhau
+        Path partPath = downloadDirectory.resolve(
+                safeFileName + "." + CryptoUtil.generateRandomNonce().substring(0, 8) + ".push.part");
         File partFile = partPath.toFile();
 
         reportStatus("Đang nhận \"" + safeFileName + "\" từ " + senderIp + "...");
@@ -723,8 +753,7 @@ public class P2PServer implements Runnable, AutoCloseable {
 
     private void recordFailedAttempt(String ip) {
         AttemptInfo info = ipAttempts.computeIfAbsent(ip, k -> new AttemptInfo());
-        info.failedCount++;
-        if (info.failedCount >= MAX_FAILED_ATTEMPTS) {
+        if (info.failedCount.incrementAndGet() >= MAX_FAILED_ATTEMPTS) {
             info.lockedUntil = System.currentTimeMillis() + LOCKOUT_DURATION_MS;
             logServerEvent("[BẢO MẬT BÁO ĐỘNG] IP " + ip + " đã bị KHÓA 5 PHÚT do nhập sai mã PIN 5 lần!");
         }
@@ -909,7 +938,7 @@ public class P2PServer implements Runnable, AutoCloseable {
                  DataInputStream dis = new DataInputStream(new BufferedInputStream(socket.getInputStream()))) {
 
                 dos.writeUTF(CMD_CHAT_MESSAGE);
-                sendChatPayloadOverStream(dis, dos, senderName, plainMessage);
+                sendChatPayloadOverStream(dis, dos, senderName, plainMessage, authPin);
             }
         }
     }
@@ -918,10 +947,18 @@ public class P2PServer implements Runnable, AutoCloseable {
             DataInputStream dis,
             DataOutputStream dos,
             String senderName,
-            String plainMessage
+            String plainMessage,
+            String authPin
     ) throws Exception {
         dos.writeUTF(senderName == null || senderName.isBlank() ? "Peer" : senderName);
         dos.flush();
+
+        AuthOutcome outcome = performClientAuthEx(dis, dos, authPin, CMD_CHAT_MESSAGE);
+        if (outcome == AuthOutcome.FAILED) {
+            throw new IOException("Xác thực PIN thất bại: sai mã PIN của Peer đích hoặc IP đang bị khóa!");
+        }
+        // Chỉ gắn PIN vào khóa phiên khi server đích thực sự bật PIN (nếu không hai bên sẽ ra khóa khác nhau)
+        final String bindPin = outcome == AuthOutcome.AUTHENTICATED ? authPin : null;
 
         int serverPubLen = dis.readInt();
         if (serverPubLen <= 0 || serverPubLen > 1024) {
@@ -935,7 +972,7 @@ public class P2PServer implements Runnable, AutoCloseable {
         dos.writeInt(clientPub.length);
         dos.write(clientPub);
 
-        SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(clientKp.getPrivate(), serverPub);
+        SecretKeySpec sessionKey = CryptoUtil.deriveEcdhAes256Key(clientKp.getPrivate(), serverPub, bindPin);
         String encryptedPayload = CryptoUtil.encryptTextWithKey(plainMessage, sessionKey);
         dos.writeUTF(encryptedPayload);
         dos.flush();
@@ -955,9 +992,21 @@ public class P2PServer implements Runnable, AutoCloseable {
             String pin,
             String command
     ) throws IOException {
+        return performClientAuthEx(dis, dos, pin, command) != AuthOutcome.FAILED;
+    }
+
+    /** Kết quả xác thực phía client: cho biết server có yêu cầu PIN hay không (cần để gắn PIN vào khóa chat). */
+    enum AuthOutcome { FAILED, NOT_REQUIRED, AUTHENTICATED }
+
+    static AuthOutcome performClientAuthEx(
+            DataInputStream dis,
+            DataOutputStream dos,
+            String pin,
+            String command
+    ) throws IOException {
         boolean challengeRequired = dis.readBoolean();
         if (!challengeRequired) {
-            return true; // Server không bật PIN
+            return AuthOutcome.NOT_REQUIRED; // Server không bật PIN
         }
 
         String nonceOrStatus = dis.readUTF();
@@ -974,6 +1023,6 @@ public class P2PServer implements Runnable, AutoCloseable {
         }
 
         String serverReply = dis.readUTF();
-        return STATUS_OK.equals(serverReply);
+        return STATUS_OK.equals(serverReply) ? AuthOutcome.AUTHENTICATED : AuthOutcome.FAILED;
     }
 }

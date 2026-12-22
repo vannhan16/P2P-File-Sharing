@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -43,6 +44,8 @@ public class DownloadManager {
     private Consumer<TransferHistoryItem> historyCallback;
     private ChunkMatrixCallback chunkMatrixCallback;
     private Supplier<String> authPinSupplier = () -> "";
+    /** Nếu được đặt: tra PIN theo từng endpoint (mỗi peer một PIN riêng). */
+    private volatile Function<String, String> authPinResolver;
 
     private SharedFile lastRequestedFile;
     private List<String> lastTargetEndpoints;
@@ -65,6 +68,20 @@ public class DownloadManager {
 
     public void setChunkMatrixCallback(ChunkMatrixCallback chunkMatrixCallback) {
         this.chunkMatrixCallback = chunkMatrixCallback;
+    }
+
+    public void setAuthPinResolver(Function<String, String> resolver) {
+        this.authPinResolver = resolver;
+    }
+
+    public synchronized List<String> getLastTargetEndpoints() {
+        return lastTargetEndpoints == null ? List.of() : List.copyOf(lastTargetEndpoints);
+    }
+
+    private String resolvePinFor(String endpoint) {
+        Function<String, String> resolver = authPinResolver;
+        String pin = (resolver != null) ? resolver.apply(endpoint) : authPinSupplier.get();
+        return pin == null ? "" : pin;
     }
 
     public void setAuthPinSupplier(Supplier<String> authPinSupplier) {
@@ -179,7 +196,7 @@ public class DownloadManager {
     }
 
     private Task<DownloadResult> launchTaskInternal() {
-        String currentPin = authPinSupplier.get();
+        String currentPin = lastTargetEndpoints.isEmpty() ? authPinSupplier.get() : resolvePinFor(lastTargetEndpoints.get(0));
         if (lastTargetEndpoints.size() > 1) {
             activeResumableTask = null;
             activeSwarmTask = new SwarmDownloadTask(
@@ -192,6 +209,7 @@ public class DownloadManager {
                     historyCallback,
                     chunkMatrixCallback
             );
+            activeSwarmTask.setPinResolver(this::resolvePinFor);
             AppThreadPool.execute(activeSwarmTask);
             return activeSwarmTask;
         } else {
